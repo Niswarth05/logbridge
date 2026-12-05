@@ -1,0 +1,3 @@
+synthetic-fw kernel: incomplete unrelated message
+synthetic-fw kernel: [UFW BLOCK] truncated packet
+synthetic-fw kernel: [UFW ALLOW] SRC=999.0.2.1 DST=198.51.100.20 PROTO=TCP SPT=65536 DPT=443

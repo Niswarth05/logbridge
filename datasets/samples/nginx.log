@@ -1,0 +1,4 @@
+192.0.2.25 - - [05/Dec/2026:16:04:56 +0530] "GET /login?next=%2Fdashboard HTTP/1.1" 403 0 "-" "LogBridge Test/1.0"
+2001:db8::25 - alice [05/Dec/2026:10:35:00 +0000] "GET /dashboard HTTP/2.0" 200 1536 "https://app.example/login" "LogBridge IPv6/1.0"
+198.51.100.25 - - [05/Dec/2026:10:35:01 +0000] "-" 400 0 "-" "-"
+203.0.113.25 - - [05/Dec/2026:10:35:02 +0000] "HEAD /help HTTP/1.1" 200 0 "-" "LogBridge \x22quoted\x22 Agent\x5C1"

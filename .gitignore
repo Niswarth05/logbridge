@@ -1,0 +1,40 @@
+# Python environments, caches, and build output
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+/build/
+/dist/
+
+# Local Git metadata, agent state, and editor settings
+/.git-local/
+/.omx/
+/.vscode/
+
+# Local log data and captures
+/logs/
+/data/
+*.log
+*.log.*
+*.evtx
+*.pcap
+*.pcapng
+!/datasets/samples/ufw.log
+!/datasets/samples/ufw-malformed.log
+!/datasets/samples/ssh.log
+!/datasets/samples/nginx.log
+!/datasets/samples/mixed.log
+
+# Local credentials and keys
+.env
+.env.*
+.aws/
+credentials.json
+secrets.toml
+*.key
+*.pem

@@ -1,0 +1,140 @@
+"""OpenSSH authentication parsing with synthetic log records."""
+
+from datetime import UTC, datetime
+from ipaddress import ip_address
+from pathlib import Path
+
+import pytest
+
+from logbridge.parsers import ParseError
+from logbridge.parsers.ssh import SshParser
+
+SAMPLE = Path(__file__).resolve().parents[1] / "datasets" / "samples" / "ssh.log"
+PREFIX = "Dec  5 10:35:00 gateway.example sshd[1025]: "
+ATTEMPT = "Failed password for bob from 198.51.100.20 port 49152 ssh2"
+
+
+def test_synthetic_sample_maps_password_and_publickey_outcomes() -> None:
+    logs = SAMPLE.read_bytes().decode().splitlines(keepends=True)
+    events = [SshParser().parse(line) for line in logs]
+    assert [event.raw_log for event in events] == logs
+    assert [(event.username, event.auth_method, event.outcome) for event in events] == [
+        ("alice", "publickey", "success"),
+        ("bob", "password", "failure"),
+        ("guest", "password", "failure"),
+        ("carol", "password", "success"),
+        ("dave", "publickey", "failure"),
+    ]
+    assert [event.source_port for event in events] == [
+        51234,
+        49152,
+        53000,
+        50123,
+        50234,
+    ]
+    assert all(event.destination_port is None for event in events)
+
+    accepted, failed, invalid_user, *_ = events
+    assert accepted.category == "authentication"
+    assert accepted.event_type == "login"
+    assert accepted.source_type == "openssh"
+    assert accepted.parser_id == "ssh"
+    assert accepted.parser_version == "0.1.0"
+    assert accepted.source_ip == ip_address("192.0.2.10")
+    assert accepted.normalized_timestamp == datetime(
+        2026, 12, 5, 10, 34, 56, tzinfo=UTC
+    )
+    assert accepted.unmapped_fields["public_key_description"][0].startswith("ED25519 ")
+    assert accepted.validation_warnings == ()
+    assert "invalid_user" not in accepted.to_dict()
+
+    assert failed.source_ip == ip_address("198.51.100.20")
+    assert failed.original_timestamp == "Dec  5 10:35:00"
+    assert failed.normalized_timestamp is None
+    assert "no year or time zone" in failed.validation_warnings[0]
+    assert invalid_user.source_ip == ip_address("2001:db8::10")
+    assert invalid_user.to_dict()["invalid_user"] is True
+
+
+def test_failed_key_description_and_raw_line_endings() -> None:
+    description = "RSA SHA256:synthetic-key-description"
+    raw = (
+        "  sshd: Failed publickey for invalid user guest from 2001:db8:0::10 "
+        f"port 53000 ssh2: {description}\r\n"
+    )
+    parser = SshParser()
+    assert parser.detect(raw)
+    extracted = parser.extract(raw)
+    assert extracted.address == "2001:db8:0::10"
+    assert extracted.port == "53000"
+
+    event = parser.normalize(raw, extracted)
+    assert event.raw_log == raw
+    assert event.source_ip == ip_address("2001:db8::10")
+    assert event.unmapped_fields == {"public_key_description": (description,)}
+    assert event.username == "guest"
+    assert event.invalid_user is True
+    assert event.normalized_timestamp is None
+    assert event.validation_warnings == ()
+
+
+@pytest.mark.parametrize(
+    ("address", "port", "field", "value"),
+    [
+        ("999.0.2.10", "51234", "source_ip", "999.0.2.10"),
+        ("2001:db8:::10", "51234", "source_ip", "2001:db8:::10"),
+        ("192.0.2.10", "65536", "source_port", "65536"),
+        ("192.0.2.10", "-80", "source_port", "-80"),
+        ("192.0.2.10", "oops", "source_port", "oops"),
+    ],
+)
+def test_invalid_client_fields_are_recoverable(
+    address: str, port: str, field: str, value: str
+) -> None:
+    raw = f"sshd: Accepted password for alice from {address} port {port} ssh2"
+    event = SshParser().parse(raw)
+
+    assert event.raw_log == raw
+    assert event.outcome == "success"
+    assert getattr(event, field) is None
+    assert event.unmapped_fields == {field: (value,)}
+    assert event.validation_warnings == (
+        f"Invalid or unsupported {field} value was left unmapped.",
+    )
+    assert event.destination_port is None
+    if field == "source_ip":
+        assert event.source_port == 51234
+    else:
+        assert event.source_ip == ip_address("192.0.2.10")
+
+
+def test_syslog_timestamp_without_offset_is_ambiguous() -> None:
+    timestamp = "2026-12-05T10:35:00"
+    event = SshParser().parse(f"{timestamp} gateway.example sshd[1025]: {ATTEMPT}")
+
+    assert event.original_timestamp == timestamp
+    assert event.normalized_timestamp is None
+    assert event.validation_warnings == ("Original timestamp has no time zone.",)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        ATTEMPT,
+        f"Dec  5 10:35:00 gateway.example auth-helper[1025]: {ATTEMPT}",
+        f"Dec  5 10:35:00 gateway.example mailer: sshd[1025]: {ATTEMPT}",
+        f"Dec  5 10:35:00 gateway.example sshd-helper[1025]: {ATTEMPT}",
+        f"Dec  5 10:35:00 gateway.example sshd[1025]: audited message: {ATTEMPT}",
+        PREFIX + "Invalid user guest from 2001:db8::10 port 53000",
+        PREFIX
+        + "Accepted keyboard-interactive for alice from 192.0.2.10 port 51234 ssh2",
+        PREFIX + "Failed password for bob from 198.51.100.20 ssh2",
+        PREFIX + ATTEMPT + " arbitrary suffix",
+        PREFIX + ATTEMPT + "\n" + PREFIX + ATTEMPT,
+    ],
+)
+def test_unrelated_and_unsupported_records_are_rejected(raw: str) -> None:
+    parser = SshParser()
+    assert not parser.detect(raw)
+    with pytest.raises(ParseError):
+        parser.parse(raw)
