@@ -1,14 +1,16 @@
 # LogBridge development guide
 
-## v0.1.0 scope
+## Project scope
 
-LogBridge is an offline-first, vendor-agnostic Universal Log Pre-processing Framework inspired by SIH26156. Version 0.1.0 includes a standardized event model, UFW, OpenSSH, and Nginx parsers, and a file-based CLI. Storage, dashboards, AI, and live log collection are outside this milestone.
+LogBridge is an offline-first, vendor-agnostic Universal Log Pre-processing Framework inspired by SIH26156. The v0.2.0 release provides a standardized event model, UFW, OpenSSH, and Nginx parsers, and a file-based CLI with optional SQLite storage, verification, and search. Dashboards, AI, and live log collection are outside this milestone.
 
 ## Architecture
 
 - `src/logbridge/event.py` defines the source-independent event model and its JSON representation.
 - `src/logbridge/parsers/` defines the parser interface and the UFW, OpenSSH, and Nginx implementations. `src/logbridge/normalization.py` handles shared field conversions independently of field extraction.
 - `src/logbridge/cli.py` handles argument parsing, streams input files, and reports per-record failures.
+- `src/logbridge/storage.py` stores serialized events and SHA-256 digests and handles read-only lookups.
+- `src/logbridge/search.py` provides reusable read-only filters, ordering, pagination, and counts.
 - `src/logbridge/__main__.py` delegates `python -m logbridge` to the same entry point as the installed `logbridge` command.
 - `datasets/samples/` contains synthetic UFW, OpenSSH, and Nginx records for examples and tests.
 - `tests/` covers behavior through public entry points using pytest.

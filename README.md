@@ -2,7 +2,7 @@
 
 LogBridge is a Universal Log Pre-processing Framework inspired by Smart India Hackathon problem statement SIH26156. Its long-term goal is offline, vendor-agnostic security log normalization with adaptive parser generation, semantic integrity verification, and forensic traceability.
 
-Version 0.1.0 provides a typed event model and offline parsers for Linux UFW, OpenSSH, and Nginx logs.
+Version 0.2.0 adds optional SQLite event storage, SHA-256 verification, and read-only search to the offline UFW, OpenSSH, and Nginx parsers. See [CHANGELOG.md](CHANGELOG.md) for release details.
 
 ## Getting started
 
@@ -43,7 +43,7 @@ The [synthetic datasets](datasets/samples/README.md) include successful, incompl
 - Missing or invalid normalized fields are `null`. `unmapped_fields` stores original values in lists so repeated fields survive. A bare flag contributes `null` to its list, while an explicit empty value contributes `""`. Malformed tokens and embedded packet text are kept in `unmapped_tokens`.
 - Offset-bearing ISO timestamps normalize to UTC. A legacy syslog timestamp, an ISO timestamp without an offset, or a kernel uptime timestamp is kept as `original_timestamp` with a warning and a `null` normalized timestamp. RFC 3339 `-00:00` gives a known UTC instant and adds a warning about the unknown local offset. [RFC 3164 timestamp format](https://www.rfc-editor.org/rfc/rfc3164#section-4.1.2) · [RFC 3339 unknown local offset](https://www.rfc-editor.org/rfc/rfc3339.html#section-4.3)
 
-The parser accepts text records with a `BLOCK` or `ALLOW` marker. Other UFW verdicts and structured journal exports are outside its current scope. Timestamp recognition is limited to the supported text prefixes, and normalized timestamps have microsecond precision. The schema is specific to LogBridge v0.1.0.
+The parser accepts text records with a `BLOCK` or `ALLOW` marker. Other UFW verdicts and structured journal exports are outside its current scope. Timestamp recognition is limited to the supported text prefixes, and normalized timestamps have microsecond precision. Each event records the revision of the parser that produced it.
 
 ## Parse an OpenSSH authentication log
 
@@ -75,11 +75,55 @@ Auto mode checks the structure of each line independently and passes the origina
 
 The synthetic mixed sample emits UFW, SSH, Nginx, and UFW events, reports an unrecognized format on line 2, and exits with status `1`. Choose `--parser auto` to detect formats or select a specific parser for the whole file.
 
+## Save and retrieve events
+
+```sh
+logbridge parse datasets/samples/mixed.log --parser auto --db events.sqlite3
+logbridge get EVENT_ID --db events.sqlite3
+```
+
+Replace `EVENT_ID` with an `event_id` from the first command's JSON Lines output. With `--db`, LogBridge commits each event to SQLite before printing the same JSON. The mixed fixture still exits `1` for line 2, and all four valid events are available to `get`.
+
+Storage is optional. A write error stops parsing and leaves previously committed events available. Lookups open the database read-only and return exit status `1` for a missing database or event ID. The database contains the original log text, so keep it with your local log data.
+
+## Verify a saved event
+
+```sh
+logbridge verify EVENT_ID --db events.sqlite3
+```
+
+`verify` compares the saved JSON's exact UTF-8 bytes, including `raw_log`, with the SHA-256 digest recorded at ingestion. The newline added to the JSON Lines output is outside the digest. A match exits `0`. A mismatch, missing event or database, or absent digest reports a diagnostic and exits `1`.
+
+`get` and `verify` open the database read-only. Legacy events remain retrievable and report “no recorded digest” when verified. The schema is upgraded during ingestion, and only newly ingested events receive a digest.
+
+A person who can rewrite both the saved event and its digest can produce a matching pair. Verification establishes consistency between the saved JSON and the recorded digest. Authenticating the originating device or original file requires separate evidence.
+
+## Search saved events
+
+```sh
+logbridge search --db events.sqlite3
+logbridge search --db events.sqlite3 --parser ssh --outcome failure
+logbridge search --db events.sqlite3 --source-ip 192.0.2.10
+logbridge search --db events.sqlite3 --http-status 403
+logbridge search --db events.sqlite3 --action block --protocol tcp
+logbridge search --db events.sqlite3 --destination-port 22 --limit 20 --offset 20
+logbridge search --db events.sqlite3 --event-type firewall --count
+logbridge search --db events.sqlite3 --since 2026-02-10T02:42:30Z --until 2026-02-10T08:15:00+05:30
+```
+
+Filters combine with AND. Use `--source-ip`, `--destination-ip`, `--source-port`, and `--destination-port` to match endpoints. `--protocol` matches the saved network protocol and accepts lowercase or uppercase input.
+
+Search returns the original stored JSON as JSON Lines, newest normalized event time first, with event ID in ascending order for ties. Without time bounds, events with unknown timestamps appear last. `--since` and `--until` are inclusive, require an explicit time zone, and exclude events without a known normalized timestamp.
+
+The default page contains up to 100 matches. Use `--limit` to set the page size and `--offset` to skip matches. `--count` prints the total as a single integer regardless of pagination. Search opens current and legacy databases read-only and uses SQLite's JSON functions to filter saved events.
+
 ## Repository layout
 
 - `src/logbridge/event.py` defines the event model and JSON representation.
 - `src/logbridge/parsers/` contains the parser interface and UFW, OpenSSH, and Nginx implementations. `src/logbridge/normalization.py` provides shared field conversions.
 - `src/logbridge/cli.py` streams input files and writes JSON Lines.
+- `src/logbridge/storage.py` stores and retrieves serialized events in SQLite.
+- `src/logbridge/search.py` provides reusable read-only event filters and pagination.
 - `datasets/samples/` contains synthetic UFW, OpenSSH, and Nginx logs.
 - `tests/` contains automated tests.
 - `pyproject.toml` holds packaging metadata, development dependencies, and tool configuration.

@@ -30,6 +30,14 @@ htmlcov/
 !/datasets/samples/nginx.log
 !/datasets/samples/mixed.log
 
+# SQLite event databases and sidecar files
+*.db
+*.sqlite
+*.sqlite3
+*-journal
+*-wal
+*-shm
+
 # Local credentials and keys
 .env
 .env.*
