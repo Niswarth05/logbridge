@@ -205,6 +205,16 @@ def test_embedded_icmp_packet_does_not_replace_outer_fields(annotation: str) -> 
     assert len(event.validation_warnings) == 1
 
 
+def test_adjacent_packet_annotations_preserve_boundaries() -> None:
+    annotations = "[inner [SRC=203.0.113.10]][detail]" * 128
+    raw = f"[UFW BLOCK] {annotations}SRC=192.0.2.10 NOTE=adjacent[bracket]"
+    event = UfwParser().parse(raw)
+    assert str(event.source_ip) == "192.0.2.10"
+    assert event.unmapped_tokens == ("[inner [SRC=203.0.113.10]]", "[detail]") * 128
+    assert event.unmapped_fields["NOTE"] == ("adjacent[bracket]",)
+    assert event.raw_log == raw
+
+
 def test_multiple_log_records_are_rejected() -> None:
     with pytest.raises(ParseError, match="single log record"):
         UfwParser().parse("[UFW BLOCK] IN=eth0\n[UFW ALLOW] IN=eth1\n")

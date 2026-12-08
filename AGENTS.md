@@ -2,7 +2,7 @@
 
 ## Project scope
 
-LogBridge is an offline-first, vendor-agnostic Universal Log Pre-processing Framework inspired by SIH26156. The v0.2.0 release provides a standardized event model, UFW, OpenSSH, and Nginx parsers, and a file-based CLI with optional SQLite storage, verification, and search. Dashboards, AI, and live log collection are outside this milestone.
+LogBridge is an offline-first, vendor-agnostic Universal Log Pre-processing Framework inspired by SIH26156. The v0.2.0 release provides a standardized event model, UFW, OpenSSH, and Nginx parsers, and a file-based CLI with optional SQLite storage, verification, and search. The v0.3.0 release adds a local API, investigation dashboard, offline API documentation, and browser-based file import. AI and live log collection are outside this milestone.
 
 ## Architecture
 
@@ -11,6 +11,10 @@ LogBridge is an offline-first, vendor-agnostic Universal Log Pre-processing Fram
 - `src/logbridge/cli.py` handles argument parsing, streams input files, and reports per-record failures.
 - `src/logbridge/storage.py` stores serialized events and SHA-256 digests and handles read-only lookups.
 - `src/logbridge/search.py` provides reusable read-only filters, ordering, pagination, and counts.
+- `src/logbridge/api.py` serves the optional loopback API and dashboard.
+- `src/logbridge/import_api.py` enforces same-origin and CSRF checks on import mutations and bounds the upload stream. `src/logbridge/imports.py` shares parser selection with the CLI, caches expiring previews in memory, and commits event payloads, digests, and import provenance in one SQLite transaction. Read provenance from the import tables independently of the saved event JSON.
+- `src/logbridge/dashboard/` contains local CSS and JavaScript assets. Render stored log content as text and keep dashboard requests same-origin.
+- `src/logbridge/swagger_ui/` packages the pinned Swagger UI distribution files and their license notices. Serve the OpenAPI document and UI assets from the same origin and keep the remote validator disabled.
 - `src/logbridge/__main__.py` delegates `python -m logbridge` to the same entry point as the installed `logbridge` command.
 - `datasets/samples/` contains synthetic UFW, OpenSSH, and Nginx records for examples and tests.
 - `tests/` covers behavior through public entry points using pytest.

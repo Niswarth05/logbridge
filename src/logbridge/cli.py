@@ -4,43 +4,21 @@ import argparse
 import json
 import sqlite3
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from contextlib import nullcontext
-from functools import partial
 from importlib.metadata import version
 from pathlib import Path
-from typing import Any
 
-from logbridge.event import Event
-from logbridge.parsers import ParseError, Parser
-from logbridge.parsers.nginx import NginxParser
-from logbridge.parsers.ssh import SshParser
-from logbridge.parsers.ufw import UfwParser
+from logbridge.parsers import ParseError
+from logbridge.parsers.registry import PARSERS as _PARSERS
+from logbridge.parsers.registry import record_parser
 from logbridge.search import EventQuery, count_events, search_events
 from logbridge.storage import (
-    event_sha256,
     insert_event,
     load_event,
-    load_event_with_digest,
     open_event_database,
+    verify_event,
 )
-
-_PARSERS: dict[str, type[Parser[Any]]] = {
-    UfwParser.parser_id: UfwParser,
-    SshParser.parser_id: SshParser,
-    NginxParser.parser_id: NginxParser,
-}
-
-
-def _parse_auto(raw_log: str, parsers: Sequence[Parser[Any]]) -> Event:
-    """Parse an original record using its sole matching detector."""
-    matches = [parser for parser in parsers if parser.detect(raw_log)]
-    if not matches:
-        raise ParseError("unrecognized format")
-    if len(matches) > 1:
-        names = ", ".join(sorted(parser.parser_id for parser in matches))
-        raise ParseError(f"ambiguous format: {names}")
-    return matches[0].parse(raw_log)
 
 
 def _display(value: str | Path) -> str:
@@ -66,13 +44,7 @@ def _missing_event(event_id: str, path: Path) -> int:
 
 def _parse_file(path: Path, parser_name: str, db_path: Path | None = None) -> int:
     """Stream successful records to stdout and report failures with line numbers."""
-    parse_record: Callable[[str], Event]
-    if parser_name == "auto":
-        parsers = tuple(parser_type() for parser_type in _PARSERS.values())
-        parse_record = partial(_parse_auto, parsers=parsers)
-    else:
-        parse_record = _PARSERS[parser_name]().parse
-
+    parse_record = record_parser(parser_name, _PARSERS)
     display_path = _display(path)
     failed = False
     storage = open_event_database(db_path) if db_path is not None else nullcontext()
@@ -124,21 +96,17 @@ def _get_event(event_id: str, db_path: Path) -> int:
 
 def _verify_event(event_id: str, db_path: Path) -> int:
     try:
-        record = load_event_with_digest(db_path, event_id)
+        status = verify_event(db_path, event_id)
     except (OSError, sqlite3.Error) as error:
         return _storage_error(db_path, f"event {event_id}: {error}")
-    if record is None:
+    if status is None:
         return _missing_event(event_id, db_path)
 
-    event_json, digest = record
     display_id = _display(event_id)
-    if digest is None:
-        message = "no recorded digest"
-    elif not isinstance(event_json, str) or event_sha256(event_json) != digest:
-        message = "digest mismatch"
-    else:
+    if status == "verified":
         print(f"event {display_id}: verified")
         return 0
+    message = "no recorded digest" if status == "missing_digest" else "digest mismatch"
     print(
         f"logbridge: {_display(db_path)}: event {display_id}: {message}",
         file=sys.stderr,
@@ -155,6 +123,32 @@ def _search(db_path: Path, query: EventQuery, count: bool) -> int:
                 print(payload)
     except (OSError, sqlite3.Error) as error:
         return _storage_error(db_path, str(error))
+    return 0
+
+
+def _serve(db_path: Path, port: int) -> int:
+    try:
+        import uvicorn
+
+        from logbridge.api import create_app
+    except ModuleNotFoundError:
+        print(
+            "logbridge: install LogBridge with the [api] extra to use serve",
+            file=sys.stderr,
+        )
+        return 1
+    try:
+        app = create_app(db_path)
+    except ValueError as error:
+        print(f"logbridge: {error}", file=sys.stderr)
+        return 1
+    uvicorn.run(
+        app,
+        host="127.0.0.1",
+        port=port,
+        access_log=False,
+        proxy_headers=False,
+    )
     return 0
 
 
@@ -223,6 +217,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--count", action="store_true", help="count all matching events"
     )
 
+    serve_command = subcommands.add_parser("serve", help="run the local read-only API")
+    serve_command.add_argument(
+        "--db", type=Path, required=True, help="SQLite event database"
+    )
+    serve_command.add_argument(
+        "--port", type=int, default=8000, help="listen port (default: 8000)"
+    )
+
     args = parser.parse_args(argv)
     if args.command == "parse":
         return _parse_file(args.file, args.parser, args.db)
@@ -251,6 +253,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         except ValueError as error:
             search_command.error(str(error))
         return _search(args.db, query, args.count)
+    if args.command == "serve":
+        if not 1 <= args.port <= 65535:
+            serve_command.error("--port must be between 1 and 65535")
+        return _serve(args.db, args.port)
 
     parser.print_help()
     return 0

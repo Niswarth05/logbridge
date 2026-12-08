@@ -1,0 +1,45 @@
+export function node(tag, className = "", text) {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  if (text !== undefined) element.textContent = String(text);
+  return element;
+}
+
+export function unknown(value) {
+  return value === null || value === undefined || value === "" ? "Unknown" : String(value);
+}
+
+export function stateNote(message, kind = "") {
+  const note = node("p", kind === "error" ? "state state-error" : "state", message);
+  note.setAttribute("role", kind === "error" ? "alert" : "status");
+  return note;
+}
+
+export function pageHeading(title, description) {
+  const heading = node("header", "page-heading");
+  heading.append(node("h1", "page-title", title));
+  if (description) heading.append(node("p", "page-description", description));
+  return heading;
+}
+
+export async function api(path, { signal } = {}) {
+  const response = await fetch("/api/v1" + path, {
+    signal,
+    cache: "no-store",
+    credentials: "same-origin",
+    headers: { Accept: "application/json" },
+  });
+  let body;
+  try {
+    body = await response.json();
+  } catch {
+    body = null;
+  }
+  if (!response.ok || body === null) {
+    const error = new Error(body?.error?.message || "Unable to read the API response.");
+    error.status = response.status;
+    error.code = body?.error?.code;
+    throw error;
+  }
+  return body;
+}

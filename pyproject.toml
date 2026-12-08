@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "logbridge"
-version = "0.2.0"
+version = "0.3.0"
 description = "An offline-first, vendor-agnostic security log pre-processing framework."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -12,12 +12,17 @@ dependencies = []
 
 [project.optional-dependencies]
 dev = ["pytest>=8.4,<10", "ruff>=0.11,<1"]
+api = ["fastapi>=0.115,<1", "pydantic>=2,<3", "uvicorn>=0.34,<1"]
+api-test = ["httpx>=0.27,<1"]
 
 [project.scripts]
 logbridge = "logbridge.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+logbridge = ["dashboard.html", "dashboard/*.css", "dashboard/*.js", "swagger_ui/*"]
 
 [tool.pytest.ini_options]
 minversion = "8.4"

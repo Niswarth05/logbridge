@@ -1,0 +1,204 @@
+.import-form {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(215px, 1fr);
+  gap: 18px;
+  padding: 18px;
+}
+
+.import-dropzone {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  min-height: 142px;
+  align-content: center;
+  justify-items: center;
+  gap: 8px;
+  padding: 18px;
+  border: 1px dashed var(--control-border);
+  border-radius: var(--radius);
+  background: var(--canvas);
+  text-align: center;
+}
+
+.import-dropzone[data-drag="true"] {
+  background: var(--green-wash);
+  border-color: var(--green);
+}
+
+.import-dropzone > input.import-file-input[type="file"] {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+}
+
+.import-file-input:focus-visible + .import-choose {
+  outline: 2px solid var(--green);
+  outline-offset: 3px;
+}
+
+.import-dropzone[data-disabled="true"] .import-choose {
+  color: var(--muted);
+  background: var(--canvas);
+  border-color: var(--border);
+  cursor: default;
+}
+
+.import-help, .import-filename, .import-note {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.import-filename {
+  font-size: 12px;
+}
+
+.import-options, .import-result-content, .import-review {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+}
+
+.import-options {
+  align-content: center;
+}
+
+.import-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.import-feedback:not(:empty), .import-output:not(:empty) {
+  margin-top: 16px;
+}
+
+.import-feedback {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
+.import-feedback > .state {
+  width: 100%;
+}
+
+.import-output {
+  display: grid;
+  gap: 16px;
+}
+
+.import-counts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  padding: 14px 18px 0;
+}
+
+.import-counts .metric {
+  min-height: 76px;
+  gap: 7px;
+  padding: 10px 12px;
+}
+
+.import-counts .metric-value {
+  font-size: clamp(22px, 3vw, 28px);
+}
+
+.import-review, .import-result-content {
+  padding: 14px 18px 18px;
+}
+
+.import-duplicate {
+  padding: 10px 12px;
+  border-left: 3px solid var(--warning);
+  border-radius: var(--radius);
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+
+.import-confirmation {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  padding-block: 3px;
+  cursor: pointer;
+  font-weight: 630;
+}
+
+.import-confirmation input {
+  width: 17px;
+  height: 17px;
+  flex: 0 0 17px;
+  margin: 0;
+  accent-color: var(--green);
+}
+
+.import-review-feedback:empty {
+  display: none;
+}
+
+.import-review-feedback .state {
+  padding: 10px 12px;
+}
+
+.import-event-table {
+  min-width: 580px;
+}
+
+.import-event-details summary {
+  color: var(--green-dark);
+  cursor: pointer;
+  font-weight: 620;
+}
+
+.import-event-details .code-block {
+  width: clamp(210px, 34vw, 460px);
+  margin-top: 6px;
+  white-space: pre-wrap;
+}
+
+.import-diagnostics {
+  display: grid;
+  gap: 7px;
+  max-height: 330px;
+  overflow: auto;
+  margin: 0;
+  padding: 12px 18px;
+  list-style: none;
+}
+
+.import-diagnostics li {
+  display: grid;
+  grid-template-columns: minmax(70px, max-content) minmax(0, 1fr);
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+
+.import-diagnostics strong {
+  color: var(--danger);
+}
+
+.import-note {
+  padding: 10px 18px;
+  border-top: 1px solid var(--rule);
+  font-size: 12px;
+}
+
+@media (max-width: 580px) {
+  .import-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .import-counts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .import-form, .import-counts, .import-review, .import-result-content {
+    padding-inline: 13px;
+  }
+}

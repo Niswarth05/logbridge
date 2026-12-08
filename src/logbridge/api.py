@@ -1,0 +1,262 @@
+"""HTTP routes for the loopback LogBridge dashboard."""
+
+import asyncio
+import json
+import re
+import sqlite3
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from contextlib import asynccontextmanager, suppress
+from importlib.metadata import version
+from math import isfinite
+from pathlib import Path
+from typing import Annotated, Literal
+
+from fastapi import FastAPI, Query, Request
+from fastapi import Path as PathParameter
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, ConfigDict, Field
+from starlette.exceptions import HTTPException
+
+from logbridge.import_api import (
+    DEFAULT_UPLOAD_LIMIT,
+    import_routes,
+    upload_limit_from_environment,
+)
+from logbridge.imports import ImportFailure, ImportService, load_import_provenance
+from logbridge.parsers.registry import PARSERS
+from logbridge.search import EventQuery, search_page
+from logbridge.statistics import event_statistics
+from logbridge.storage import load_event, verify_event
+
+_LOCAL_HOST = re.compile(r"(?:localhost|127\.0\.0\.1)(?::[0-9]{1,5})?", re.I | re.ASCII)
+_EVENT_ID = Annotated[str, PathParameter(min_length=1, max_length=128)]
+_PACKAGE = Path(__file__).parent
+_DASHBOARD_POLICY = (
+    "default-src 'self'; object-src 'none'; base-uri 'none'; "
+    "frame-ancestors 'none'; form-action 'self'"
+)
+_DOCS_POLICY = _DASHBOARD_POLICY + "; img-src 'self' data:"
+
+
+class _SearchParameters(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    parser: str | None = None
+    source_ip: str | None = None
+    destination_ip: str | None = None
+    source_port: int | None = Field(default=None, ge=0, le=65535)
+    destination_port: int | None = Field(default=None, ge=0, le=65535)
+    event_type: str | None = None
+    category: str | None = None
+    protocol: str | None = None
+    outcome: str | None = None
+    http_status: int | None = Field(default=None, ge=100, le=599)
+    action: str | None = None
+    has_warnings: bool | None = None
+    import_id: str | None = Field(default=None, min_length=1, max_length=128)
+    since: str | None = None
+    until: str | None = None
+    limit: int = Field(default=100, ge=1, le=100)
+    offset: int = Field(default=0, ge=0, le=2**63 - 1)
+
+
+class _EventPage(BaseModel):
+    events: list[dict[str, object]]
+    total: int
+    limit: int
+    offset: int
+
+
+class _Verification(BaseModel):
+    event_id: str
+    status: Literal["verified", "mismatch", "missing_digest"]
+
+
+def _error(
+    status: int, code: str, message: str, *, headers: Mapping[str, str] | None = None
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=status,
+        content={"error": {"code": code, "message": message}},
+        headers=headers,
+    )
+
+
+def _missing_event() -> JSONResponse:
+    return _error(404, "event_not_found", "Event not found.")
+
+
+def _decode_event(payload: str) -> dict[str, object]:
+    event = json.loads(payload)
+    if not isinstance(event, dict):
+        raise ValueError("Stored event must be an object")
+    return event
+
+
+def create_app(
+    database_path: Path, *, upload_limit: int | None = None, preview_ttl: float = 600
+) -> FastAPI:
+    """Create a local API bound to a database chosen at startup."""
+    database = Path(database_path).absolute()
+    app_version = version("logbridge")
+    limit = upload_limit_from_environment() if upload_limit is None else upload_limit
+    if type(limit) is not int or not 1 <= limit <= DEFAULT_UPLOAD_LIMIT:
+        raise ValueError(
+            f"Upload limit must be between 1 and {DEFAULT_UPLOAD_LIMIT} bytes."
+        )
+    if not isfinite(preview_ttl) or preview_ttl <= 0:
+        raise ValueError("Preview lifetime must be finite and positive.")
+    service = ImportService(database, ttl_seconds=preview_ttl)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        async def prune_previews() -> None:
+            while True:
+                await asyncio.sleep(min(preview_ttl, 30))
+                service.prune()
+
+        cleanup = asyncio.create_task(prune_previews())
+        try:
+            yield
+        finally:
+            cleanup.cancel()
+            with suppress(asyncio.CancelledError):
+                await cleanup
+
+    app = FastAPI(
+        title="LogBridge",
+        version=app_version,
+        lifespan=lifespan,
+        docs_url=None,
+        redoc_url=None,
+    )
+    app.mount(
+        "/dashboard/static",
+        StaticFiles(directory=_PACKAGE / "dashboard"),
+        name="dashboard",
+    )
+    app.mount(
+        "/docs/static",
+        StaticFiles(directory=_PACKAGE / "swagger_ui"),
+        name="swagger_ui",
+    )
+
+    @app.middleware("http")
+    async def local_requests(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        hosts = request.headers.getlist("host")
+        if len(hosts) != 1 or not _LOCAL_HOST.fullmatch(hosts[0]):
+            return _error(400, "invalid_host", "Only local hosts are allowed.")
+        # Keep server exception logs free of traceback details and request data.
+        try:
+            return await call_next(request)
+        except Exception:
+            return _error(500, "internal_error", "Unable to complete the request.")
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(
+        _request: Request, _error_detail: RequestValidationError
+    ) -> JSONResponse:
+        return _error(422, "invalid_parameters", "Invalid request parameters.")
+
+    @app.exception_handler(ImportFailure)
+    async def import_error(_request: Request, error: ImportFailure) -> JSONResponse:
+        return _error(error.status, error.code, error.message)
+
+    @app.exception_handler(HTTPException)
+    async def http_error(_request: Request, error: HTTPException) -> JSONResponse:
+        if error.status_code == 404:
+            return _error(404, "not_found", "Route not found.")
+        return _error(
+            error.status_code, "http_error", "Request rejected.", headers=error.headers
+        )
+
+    @app.exception_handler(sqlite3.Error)
+    @app.exception_handler(OSError)
+    async def database_error(
+        _request: Request, _error_detail: sqlite3.Error | OSError
+    ) -> JSONResponse:
+        return _error(503, "database_unavailable", "Event database unavailable.")
+
+    @app.get("/api/v1/health")
+    def health() -> dict[str, str]:
+        return {"status": "ok", "version": app_version}
+
+    @app.get("/", include_in_schema=False)
+    def dashboard() -> FileResponse:
+        return FileResponse(
+            _PACKAGE / "dashboard.html",
+            headers={
+                "Content-Security-Policy": _DASHBOARD_POLICY,
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
+
+    @app.get("/docs", include_in_schema=False)
+    def documentation() -> FileResponse:
+        return FileResponse(
+            _PACKAGE / "swagger_ui" / "index.html",
+            headers={
+                "Content-Security-Policy": _DOCS_POLICY,
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
+
+    @app.get("/redoc", include_in_schema=False)
+    def legacy_documentation() -> RedirectResponse:
+        return RedirectResponse("/docs")
+
+    @app.get("/api/v1/stats")
+    def stats() -> dict[str, object]:
+        return event_statistics(database)
+
+    @app.get("/api/v1/events", response_model=_EventPage)
+    def events(
+        parameters: Annotated[_SearchParameters, Query()],
+    ) -> dict[str, object] | Response:
+        try:
+            query = EventQuery(**parameters.model_dump())
+        except ValueError as error:
+            return _error(422, "invalid_parameters", str(error))
+        payloads, total = search_page(database, query)
+        return {
+            "events": [_decode_event(payload) for payload in payloads],
+            "total": total,
+            "limit": query.limit,
+            "offset": query.offset,
+        }
+
+    @app.get("/api/v1/events/{event_id}", response_model=dict[str, object])
+    def event_detail(event_id: _EVENT_ID) -> dict[str, object] | Response:
+        payload = load_event(database, event_id)
+        if payload is None:
+            return _missing_event()
+        event = _decode_event(payload)
+        provenance = load_import_provenance(database, event_id)
+        if provenance is not None:
+            event["import_provenance"] = provenance
+        return event
+
+    @app.get("/api/v1/events/{event_id}/verify", response_model=_Verification)
+    def event_verification(event_id: _EVENT_ID) -> dict[str, str] | Response:
+        status = verify_event(database, event_id)
+        return (
+            _missing_event()
+            if status is None
+            else {"event_id": event_id, "status": status}
+        )
+
+    @app.get("/api/v1/parsers")
+    def parsers() -> dict[str, list[dict[str, str]]]:
+        return {
+            "parsers": [
+                {"parser_id": parser_id, "version": parser.version}
+                for parser_id, parser in sorted(PARSERS.items())
+            ]
+        }
+
+    app.include_router(import_routes(service, limit))
+    return app

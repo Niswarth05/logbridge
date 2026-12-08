@@ -1,6 +1,7 @@
 """Read-only filtering of the saved event JSON, independent of the CLI."""
 
 import re
+import sqlite3
 from collections.abc import Iterator
 from contextlib import closing
 from dataclasses import dataclass
@@ -8,7 +9,7 @@ from ipaddress import ip_address
 from pathlib import Path
 
 from logbridge.normalization import normalize_iso_timestamp
-from logbridge.storage import connect_read_only
+from logbridge.storage import connect_read_only, has_events_table
 
 _EQUALITY_FIELDS = (
     ("parser", "parser_id"),
@@ -17,6 +18,7 @@ _EQUALITY_FIELDS = (
     ("source_port", "source_port"),
     ("destination_port", "destination_port"),
     ("event_type", "event_type"),
+    ("category", "category"),
     ("protocol", "network_protocol"),
     ("outcome", "outcome"),
     ("http_status", "http_status"),
@@ -58,17 +60,27 @@ class EventQuery:
     source_port: int | None = None
     destination_port: int | None = None
     event_type: str | None = None
+    category: str | None = None
     protocol: str | None = None
     outcome: str | None = None
     http_status: int | None = None
     action: str | None = None
+    has_warnings: bool | None = None
+    import_id: str | None = None
     since: str | None = None
     until: str | None = None
     limit: int = 100
     offset: int = 0
 
     def __post_init__(self) -> None:
-        for field in ("parser", "event_type", "protocol", "outcome", "action"):
+        for field in (
+            "parser",
+            "event_type",
+            "category",
+            "protocol",
+            "outcome",
+            "action",
+        ):
             value = getattr(self, field)
             if value is not None and not (
                 isinstance(value, str) and value.strip() and value.isprintable()
@@ -76,6 +88,15 @@ class EventQuery:
                 raise ValueError(f"{_option(field)} must contain nonempty text")
         if self.protocol is not None:
             object.__setattr__(self, "protocol", self.protocol.upper())
+        if self.has_warnings is not None and type(self.has_warnings) is not bool:
+            raise ValueError("has_warnings must be a boolean")
+        if self.import_id is not None and not (
+            isinstance(self.import_id, str)
+            and 1 <= len(self.import_id) <= 128
+            and self.import_id.strip()
+            and self.import_id.isprintable()
+        ):
+            raise ValueError("import_id must contain 1 to 128 printable characters")
 
         for field in ("source_ip", "destination_ip"):
             value = getattr(self, field)
@@ -114,7 +135,9 @@ class EventQuery:
             raise ValueError("--since must be at or before --until")
 
 
-def _where(query: EventQuery) -> tuple[str, list[str | int]]:
+def _where(
+    connection: sqlite3.Connection, query: EventQuery
+) -> tuple[str, list[str | int]]:
     conditions = []
     parameters: list[str | int] = []
     for field, key in _EQUALITY_FIELDS:
@@ -122,6 +145,22 @@ def _where(query: EventQuery) -> tuple[str, list[str | int]]:
         if value is not None:
             conditions.append("json_extract(event_json, ?) = ?")
             parameters.extend((f"$.{key}", value))
+    if query.has_warnings is not None:
+        conditions.append(
+            "(coalesce(json_array_length(event_json, '$.validation_warnings'), 0) > 0) = ?"
+        )
+        parameters.append(int(query.has_warnings))
+    if query.import_id is not None:
+        has_imports = connection.execute(
+            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'event_import_items'"
+        ).fetchone()
+        if has_imports:
+            conditions.append(
+                "event_id IN (SELECT event_id FROM event_import_items WHERE import_id = ?)"
+            )
+            parameters.append(query.import_id)
+        else:
+            conditions.append("0")
     for operator, bound in ((">=", query.since), ("<=", query.until)):
         if bound is not None:
             conditions.append(f"{_TIME_SQL} {operator} ?")
@@ -131,27 +170,56 @@ def _where(query: EventQuery) -> tuple[str, list[str | int]]:
 
 def search_events(path: Path, query: EventQuery) -> Iterator[str]:
     """Yield the original saved JSON for one page of matching events."""
-    where, parameters = _where(query)
     with closing(connect_read_only(path)) as connection:
         connection.create_function(
             "logbridge_time_key", 1, _time_key, deterministic=True
         )
-        rows = connection.execute(
-            f"SELECT event_json FROM events{where} "
-            f"ORDER BY {_TIME_SQL} DESC, event_id ASC LIMIT ? OFFSET ?",
-            (*parameters, query.limit, query.offset),
-        )
-        for (payload,) in rows:
-            yield payload
+        where, parameters = _where(connection, query)
+        yield from _select_page(connection, query, where, parameters)
 
 
 def count_events(path: Path, query: EventQuery) -> int:
     """Count every matching event, independent of the requested page."""
-    where, parameters = _where(query)
     with closing(connect_read_only(path)) as connection:
         connection.create_function(
             "logbridge_time_key", 1, _time_key, deterministic=True
         )
-        return connection.execute(
-            f"SELECT COUNT(*) FROM events{where}", parameters
-        ).fetchone()[0]
+        where, parameters = _where(connection, query)
+        return _count(connection, where, parameters)
+
+
+def _select_page(
+    connection: sqlite3.Connection,
+    query: EventQuery,
+    where: str,
+    parameters: list[str | int],
+) -> Iterator[str]:
+    rows = connection.execute(
+        f"SELECT event_json FROM events{where} "
+        f"ORDER BY {_TIME_SQL} DESC, event_id ASC LIMIT ? OFFSET ?",
+        (*parameters, query.limit, query.offset),
+    )
+    for (payload,) in rows:
+        yield payload
+
+
+def _count(
+    connection: sqlite3.Connection, where: str, parameters: list[str | int]
+) -> int:
+    return connection.execute(
+        f"SELECT COUNT(*) FROM events{where}", parameters
+    ).fetchone()[0]
+
+
+def search_page(path: Path, query: EventQuery) -> tuple[list[str], int]:
+    """Return a page and its total count from the same read snapshot."""
+    with closing(connect_read_only(path)) as connection:
+        connection.create_function(
+            "logbridge_time_key", 1, _time_key, deterministic=True
+        )
+        connection.execute("BEGIN")
+        if not has_events_table(connection):
+            return [], 0
+        where, parameters = _where(connection, query)
+        total = _count(connection, where, parameters)
+        return list(_select_page(connection, query, where, parameters)), total

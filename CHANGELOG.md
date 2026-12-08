@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+
+- Added a local FastAPI backend for health, statistics, event queries, retrieval, digest verification, and parser metadata. Swagger UI 5.36.0, its licenses and notices, and the OpenAPI document are available offline from the installed package.
+- Added an investigation dashboard with linked overview statistics, paginated event filters, HTTP status codes, a raw and normalized event inspector, and integrity checks.
+- Added browser-based preview and confirmed import for mixed or explicitly selected UFW, OpenSSH, and Nginx logs. Preview provides record counts, validation warnings, and line-numbered errors. Commit saves the prepared events, their digests, and provenance in one SQLite transaction. Repeated commits are idempotent, and importing identical uploaded bytes again requires confirmation.
+- Recorded the original filename, file SHA-256, import time, parser mode, result counts, and source line numbers separately from event JSON. Existing events, recorded digests, and CLI retrieval remain compatible.
+- Restricted the server to loopback with local Host validation, same-origin and CSRF checks for import mutations, and bounded UTF-8 uploads and preview storage. Imports are limited to 10 MiB by default and previews expire after ten minutes. File-level duplicate detection covers browser imports. Digest verification checks the saved JSON against its recorded digest.
+
 ## 0.2.0
 
 - Added optional SQLite storage for normalized events with `parse --db` and read-only retrieval by event ID with `get`. Retrieval returns the same event JSON emitted during ingestion.

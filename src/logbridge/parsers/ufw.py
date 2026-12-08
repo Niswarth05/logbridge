@@ -18,7 +18,8 @@ _MARKER = re.compile(r"\[UFW ([A-Z]+(?: [A-Z]+)*)\]")
 _ACTIONS = {"BLOCK": "block", "ALLOW": "allow"}
 _FIELD_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]*")
 _FLAG = re.compile(r"[A-Z][A-Z0-9_]*")
-_PACKET_TOKEN = re.compile(r"\S+")
+# Match only the opening bracket so adjacent groups consume each suffix once.
+_PACKET_TOKEN = re.compile(r"\[|[^\s\[]\S*")
 _BRACKET = re.compile(r"\[|\]")
 _UPTIME = re.compile(r"\[ *[0-9]+\.[0-9]+\]$")
 _KERNEL_PREAMBLE = re.compile(
@@ -130,7 +131,7 @@ def _packet_tokens(line: str, start: int) -> Iterator[str]:
     """Keep bracketed packet details opaque to the outer packet parser."""
     while match := _PACKET_TOKEN.search(line, start):
         start = match.end()
-        if match[0].startswith("["):
+        if match[0] == "[":
             start = _bracket_end(line, match.start())
         yield line[match.start() : start]
 

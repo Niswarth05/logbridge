@@ -1,10 +1,12 @@
 PYTHON ?= python3
 VENV ?= .venv
 VENV_PYTHON := $(VENV)/bin/python
+DB ?= events.sqlite3
+PORT ?= 8000
 
 .DEFAULT_GOAL := help
 .DELETE_ON_ERROR:
-.PHONY: help venv install test lint run
+.PHONY: help venv install test lint run serve
 
 help:
 	@printf '%s\n' \
@@ -12,7 +14,8 @@ help:
 		'make install  Install LogBridge and its development tools' \
 		'make test     Run the test suite' \
 		'make lint     Check lint and formatting with Ruff' \
-		'make run      Run the LogBridge CLI'
+		'make run      Run the LogBridge CLI' \
+		'make serve    Start the local API (DB=events.sqlite3 PORT=8000)'
 
 venv: $(VENV_PYTHON)
 
@@ -31,3 +34,6 @@ lint: venv
 
 run: venv
 	"$(VENV_PYTHON)" -m logbridge $(ARGS)
+
+serve: venv
+	"$(VENV_PYTHON)" -m logbridge serve --db "$(DB)" --port "$(PORT)"

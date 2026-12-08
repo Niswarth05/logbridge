@@ -2,7 +2,7 @@
 
 LogBridge is a Universal Log Pre-processing Framework inspired by Smart India Hackathon problem statement SIH26156. Its long-term goal is offline, vendor-agnostic security log normalization with adaptive parser generation, semantic integrity verification, and forensic traceability.
 
-Version 0.2.0 adds optional SQLite event storage, SHA-256 verification, and read-only search to the offline UFW, OpenSSH, and Nginx parsers. See [CHANGELOG.md](CHANGELOG.md) for release details.
+Version 0.3.0 adds an investigation dashboard, a local HTTP API with offline Swagger UI, and browser-based file import with provenance. The CLI supports offline UFW, OpenSSH, and Nginx parsing, optional SQLite storage, SHA-256 verification, and read-only search. [Changelog](CHANGELOG.md)
 
 ## Getting started
 
@@ -18,7 +18,7 @@ make run ARGS=--version
 
 `make install` creates `.venv` and installs LogBridge in editable mode with pytest and Ruff. Make uses the virtual environment directly. To use the installed `logbridge` command in your shell, activate the environment with `source .venv/bin/activate`.
 
-LogBridge runs offline and has no third-party runtime dependencies. To install development dependencies offline, point pip at a local wheelhouse containing the build and development dependencies and their transitive dependencies for your platform.
+The core CLI runs offline with the Python standard library. The dashboard and API use the optional `api` extra. To install offline, point pip at a local wheelhouse containing the build and selected optional dependencies and their transitive dependencies for your Python version and platform.
 
 ```sh
 PIP_NO_INDEX=1 PIP_FIND_LINKS=/path/to/wheelhouse make install
@@ -117,6 +117,55 @@ Search returns the original stored JSON as JSON Lines, newest normalized event t
 
 The default page contains up to 100 matches. Use `--limit` to set the page size and `--offset` to skip matches. `--count` prints the total as a single integer regardless of pagination. Search opens current and legacy databases read-only and uses SQLite's JSON functions to filter saved events.
 
+## Run the local dashboard and API
+
+Install the optional API dependencies in the development environment, then choose the event database at startup.
+
+```sh
+make venv
+source .venv/bin/activate
+python -m pip install '.[api]'
+logbridge parse datasets/samples/mixed.log --parser auto --db events.sqlite3
+logbridge serve --db events.sqlite3
+```
+
+The sample parse saves four events and exits `1` for its unrecognized line. Run the serve command separately after parsing. `make serve` uses `events.sqlite3` and port 8000 by default. Set `DB` or `PORT` to choose a different database or port.
+
+Open [LogBridge](http://127.0.0.1:8000/) in your browser. The dashboard loads its HTML, CSS, and JavaScript from the same server as the API and works offline. In Events, use filters and pagination to narrow results. Open a row to view the raw and normalized record, copy field data, or verify its digest. Filters and pagination are stored in the URL for browser navigation.
+
+The server listens on `127.0.0.1`, accepts `localhost` and `127.0.0.1` Host headers, and supplies no cross-origin access headers. The database path is fixed at startup. Query routes use read-only connections and return HTTP 503 if the configured database is unavailable. The health route reports the running application and version. The loopback server is intended for a trusted local workstation. Access from local processes relies on operating-system access controls.
+
+```sh
+curl 'http://127.0.0.1:8000/api/v1/health'
+curl 'http://127.0.0.1:8000/api/v1/stats'
+curl 'http://127.0.0.1:8000/api/v1/events?parser=ssh&outcome=failure&limit=10'
+curl 'http://127.0.0.1:8000/api/v1/events/EVENT_ID/verify'
+```
+
+Swagger UI 5.36.0 and the dashboard load all assets from the local server. The Swagger page reads the local OpenAPI document and executes requests against the same server. `/redoc` redirects to `/docs`. The packaged Swagger UI directory includes the upstream license and third-party notices. [Swagger UI](http://127.0.0.1:8000/docs) · [OpenAPI specification](http://127.0.0.1:8000/openapi.json) · [Vendored asset details](src/logbridge/swagger_ui/VENDOR.md)
+
+Event search uses the CLI filters with underscore-separated names and also accepts `category`, `has_warnings`, and `import_id`. It caps each page at 100 records and returns the total number of matches. Verification reports `verified`, `mismatch`, or `missing_digest` for an existing event. API errors include a code and message.
+
+### Import a log file from the browser
+
+Start LogBridge with `logbridge serve --db events.sqlite3`. Open **Import** in the sidebar and drop or choose `datasets/samples/mixed.log`. Leave the parser on **Automatic detection** and select **Preview file**. The synthetic sample shows five input records, four valid events, and a diagnostic for line 2. The warning count is the sum of validation warnings across valid events.
+
+Review the normalized sample and diagnostics, then check the confirmation box and select **Import events**. **View imported events** opens Events filtered to that batch. The inspector lists the original filename and line number, file SHA-256, import timestamp, selected parser mode, and batch counts. Commit creates the configured SQLite database if the path is still missing. Preview leaves the database unchanged.
+
+LogBridge stores exactly the prepared event payloads and their SHA-256 digests in one transaction with the provenance. The provenance is stored separately from event JSON, so CLI retrieval and digest verification keep their existing behavior. Identical uploaded bytes match a previous browser import regardless of filename or parser selection. Intentional reimport requires a separate confirmation. Logs ingested through the CLI lack a file-level digest for duplicate detection.
+
+Uploads use uncompressed UTF-8 text with one record per LF or CRLF line. LogBridge rejects invalid UTF-8 and binary control characters, and displays uploaded text without interpreting it as HTML. The body limit is 10 MiB by default. Set `LOGBRIDGE_UPLOAD_LIMIT_BYTES` to a smaller positive byte count at startup to reduce it. The body has 30 seconds to arrive. Files may contain up to 10,000 records, and lines over 64 KiB are rejected individually. Preview returns up to 20 events within a 512 KiB sample budget and up to 100 diagnostics. Each server process allows two simultaneous uploads and holds up to eight previews with a combined serialized payload budget of 32 MiB. Previews expire after ten minutes and are lost on server restart.
+
+The browser uses `GET /api/v1/imports/csrf`, then `POST /api/v1/imports/preview?parser=auto` with the raw file body, `Content-Type: application/octet-stream`, and a percent-encoded original filename in `X-LogBridge-Filename`. Commit uses `POST /api/v1/imports/{import_id}/commit` with JSON `{"allow_duplicate": false}`. Set that flag to `true` only after confirming reimport. `DELETE /api/v1/imports/{import_id}` discards a preview. Mutating requests require an exact same-origin `Origin` and the token in `X-LogBridge-CSRF`.
+
+To include the API tests, install `python -m pip install -e '.[dev,api,api-test]'` and run `make test`.
+
+The optional browser check uses Chromium, matching ChromeDriver, and Python Selenium. It starts loopback servers, creates disposable synthetic databases, blocks external browser requests, exercises Swagger UI and the dashboard, and saves screenshots.
+
+```sh
+python tests/browser_dashboard.py --screenshots /tmp/logbridge-screenshots
+```
+
 ## Repository layout
 
 - `src/logbridge/event.py` defines the event model and JSON representation.
@@ -124,6 +173,12 @@ The default page contains up to 100 matches. Use `--limit` to set the page size 
 - `src/logbridge/cli.py` streams input files and writes JSON Lines.
 - `src/logbridge/storage.py` stores and retrieves serialized events in SQLite.
 - `src/logbridge/search.py` provides reusable read-only event filters and pagination.
+- `src/logbridge/api.py` exposes the optional local HTTP API.
+- `src/logbridge/import_api.py` validates import requests and streams bounded upload bodies.
+- `src/logbridge/imports.py` manages previews and saves imported events and provenance atomically.
+- `src/logbridge/dashboard.html` and `src/logbridge/dashboard/` provide the dashboard and local assets.
+- `src/logbridge/swagger_ui/` packages the offline documentation and its third-party notices.
+- `src/logbridge/statistics.py` aggregates stored events for the API.
 - `datasets/samples/` contains synthetic UFW, OpenSSH, and Nginx logs.
 - `tests/` contains automated tests.
 - `pyproject.toml` holds packaging metadata, development dependencies, and tool configuration.

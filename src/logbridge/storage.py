@@ -1,10 +1,11 @@
 """SQLite persistence for serialized LogBridge events."""
 
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import closing, contextmanager
 from hashlib import sha256
 from pathlib import Path
+from typing import Literal
 
 _CREATE_EVENTS = """
 CREATE TABLE IF NOT EXISTS events (
@@ -22,11 +23,16 @@ def open_event_database(path: Path) -> Iterator[sqlite3.Connection]:
         with connection:
             # Serialize schema changes across concurrent ingestion processes.
             connection.execute("BEGIN IMMEDIATE")
-            connection.execute(_CREATE_EVENTS)
-            columns = connection.execute("PRAGMA table_info(events)").fetchall()
-            if not any(column[1] == "sha256" for column in columns):
-                connection.execute("ALTER TABLE events ADD COLUMN sha256 TEXT")
+            initialize_event_table(connection)
         yield connection
+
+
+def initialize_event_table(connection: sqlite3.Connection) -> None:
+    """Prepare the event schema inside a caller-owned write transaction."""
+    connection.execute(_CREATE_EVENTS)
+    columns = connection.execute("PRAGMA table_info(events)").fetchall()
+    if not any(column[1] == "sha256" for column in columns):
+        connection.execute("ALTER TABLE events ADD COLUMN sha256 TEXT")
 
 
 def event_sha256(event_json: str) -> str:
@@ -39,10 +45,17 @@ def insert_event(
 ) -> None:
     """Commit the serialized event and its digest, rejecting duplicate IDs."""
     with connection:
-        connection.execute(
-            "INSERT INTO events (event_id, event_json, sha256) VALUES (?, ?, ?)",
-            (event_id, event_json, event_sha256(event_json)),
-        )
+        insert_events(connection, ((event_id, event_json),))
+
+
+def insert_events(
+    connection: sqlite3.Connection, events: Iterable[tuple[str, str]]
+) -> None:
+    """Insert event payloads and digests inside a caller-owned transaction."""
+    connection.executemany(
+        "INSERT INTO events (event_id, event_json, sha256) VALUES (?, ?, ?)",
+        ((event_id, payload, event_sha256(payload)) for event_id, payload in events),
+    )
 
 
 def connect_read_only(path: Path) -> sqlite3.Connection:
@@ -53,9 +66,21 @@ def connect_read_only(path: Path) -> sqlite3.Connection:
     return sqlite3.connect(uri, uri=True)
 
 
+def has_events_table(connection: sqlite3.Connection) -> bool:
+    """Check whether the event store has been initialized."""
+    return (
+        connection.execute(
+            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'events'"
+        ).fetchone()
+        is not None
+    )
+
+
 def load_event(path: Path, event_id: str) -> str | None:
     """Look up an event by ID without creating or modifying the database."""
     with closing(connect_read_only(path)) as connection:
+        if not has_events_table(connection):
+            return None
         row = connection.execute(
             "SELECT event_json FROM events WHERE event_id = ?",
             (event_id,),
@@ -66,6 +91,8 @@ def load_event(path: Path, event_id: str) -> str | None:
 def load_event_with_digest(path: Path, event_id: str) -> tuple[str, str | None] | None:
     """Read the unmodified event and optional digest in one SQLite snapshot."""
     with closing(connect_read_only(path)) as connection:
+        if not has_events_table(connection):
+            return None
         connection.row_factory = sqlite3.Row
         # Selecting the row also works when a legacy schema lacks sha256.
         row = connection.execute(
@@ -75,3 +102,18 @@ def load_event_with_digest(path: Path, event_id: str) -> tuple[str, str | None] 
         return None
     digest = row["sha256"] if "sha256" in row.keys() else None
     return row["event_json"], digest
+
+
+def verify_event(
+    path: Path, event_id: str
+) -> Literal["verified", "mismatch", "missing_digest"] | None:
+    """Compare the saved serialization to its digest, or return None for an absent event."""
+    record = load_event_with_digest(path, event_id)
+    if record is None:
+        return None
+    event_json, digest = record
+    if digest is None:
+        return "missing_digest"
+    if not isinstance(event_json, str) or event_sha256(event_json) != digest:
+        return "mismatch"
+    return "verified"

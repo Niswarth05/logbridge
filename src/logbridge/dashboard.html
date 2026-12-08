@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Overview | LogBridge</title>
+  <link rel="stylesheet" href="/dashboard/static/styles.css">
+  <link rel="stylesheet" href="/dashboard/static/imports.css">
+  <script type="module" src="/dashboard/static/app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
+  <div id="shell" class="shell">
+    <aside id="sidebar" class="sidebar" aria-label="Workspace navigation">
+      <a href="#overview" class="brand" aria-label="LogBridge overview">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span class="brand-name">LogBridge</span>
+      </a>
+      <nav class="navigation" aria-label="Main navigation">
+        <a href="#overview" class="nav-link" data-page="overview" aria-label="Overview">
+          <span class="nav-icon nav-overview" aria-hidden="true"></span><span class="nav-label">Overview</span>
+        </a>
+        <a href="#events" class="nav-link" data-page="events" aria-label="Events">
+          <span class="nav-icon nav-events" aria-hidden="true"></span><span class="nav-label">Events</span>
+        </a>
+        <a href="#import" class="nav-link" data-page="import" aria-label="Import">
+          <span class="nav-icon nav-import" aria-hidden="true"></span><span class="nav-label">Import</span>
+        </a>
+        <a href="#parsers" class="nav-link" data-page="parsers" aria-label="Parsers">
+          <span class="nav-icon nav-parsers" aria-hidden="true"></span><span class="nav-label">Parsers</span>
+        </a>
+        <a href="#integrity" class="nav-link" data-page="integrity" aria-label="Integrity">
+          <span class="nav-icon nav-integrity" aria-hidden="true"></span><span class="nav-label">Integrity</span>
+        </a>
+      </nav>
+      <div class="sidebar-footer">
+        <div id="connection" class="connection" data-state="checking" role="status">
+          <span class="status-dot" aria-hidden="true"></span><span id="connection-label">Checking API</span>
+        </div>
+        <span id="version" class="version mono">Version unknown</span>
+      </div>
+    </aside>
+    <button id="nav-backdrop" type="button" class="nav-backdrop" aria-label="Close navigation" tabindex="-1" hidden></button>
+    <div class="workspace">
+      <header class="topbar">
+        <button id="nav-toggle" class="icon-button nav-toggle" type="button" aria-label="Toggle navigation" aria-controls="sidebar" aria-expanded="true">
+          <span class="menu-mark" aria-hidden="true"></span>
+        </button>
+        <div class="breadcrumbs">
+          <span>Workspace</span><span aria-hidden="true">/</span><span id="current-page">Overview</span>
+        </div>
+        <button id="refresh" class="button refresh-button" type="button" aria-label="Refresh current view">
+          <span class="refresh-mark" aria-hidden="true"></span> Refresh
+        </button>
+      </header>
+      <main id="main-content" class="workspace-main" tabindex="-1">
+        <p class="state" role="status">Loading workspace…</p>
+      </main>
+    </div>
+  </div>
+  <button id="inspector-backdrop" class="inspector-backdrop" type="button" aria-label="Close event inspector" tabindex="-1" hidden></button>
+  <aside id="inspector" class="inspector" role="dialog" aria-modal="true" aria-label="Event inspector" tabindex="-1" hidden></aside>
+  <noscript><p class="state">The LogBridge dashboard requires JavaScript.</p></noscript>
+</body>
+</html>
