@@ -41,18 +41,20 @@ def _single_header(request: Request, name: str) -> str:
     return values[0] if len(values) == 1 else ""
 
 
-def _validate_mutation(request: Request, token: str) -> None:
+def _validate_mutation(
+    request: Request, token: str, *, operation: str = "Import"
+) -> None:
     origin = _single_header(request, "origin")
     expected = f"{request.url.scheme}://{request.headers['host']}"
     site = request.headers.getlist("sec-fetch-site")
     if origin != expected or (site and site != ["same-origin"]):
         raise ImportFailure(
-            403, "invalid_origin", "Import requests require the same origin."
+            403, "invalid_origin", f"{operation} requests require the same origin."
         )
     supplied = _single_header(request, "x-logbridge-csrf")
     if not secrets.compare_digest(supplied.encode("utf-8"), token.encode("ascii")):
         raise ImportFailure(
-            403, "invalid_csrf", "Import CSRF token is missing or invalid."
+            403, "invalid_csrf", f"{operation} CSRF token is missing or invalid."
         )
 
 
@@ -115,10 +117,9 @@ async def _read_body(request: Request, limit: int) -> bytes:
     return bytes(body)
 
 
-def import_routes(service: ImportService, upload_limit: int) -> APIRouter:
+def import_routes(service: ImportService, upload_limit: int, token: str) -> APIRouter:
     """Build app-scoped routes with a same-origin CSRF token."""
     router = APIRouter(prefix="/api/v1/imports", tags=["imports"])
-    token = secrets.token_urlsafe(32)
 
     @router.get("/csrf")
     def csrf() -> JSONResponse:

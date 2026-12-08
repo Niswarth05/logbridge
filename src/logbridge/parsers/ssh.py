@@ -15,7 +15,7 @@ from logbridge.parsers import ParseError, Parser
 
 _TAGGED_MESSAGE = re.compile(
     r"(?:(?P<hostname>[A-Za-z0-9_.-]+)[ \t]+)?"
-    r"sshd(?:\[[0-9]+\])?:[ \t]+(?P<message>.*)"
+    r"sshd(?:-session)?(?:\[[0-9]+\])?:[ \t]+(?P<message>.*)"
 )
 _ATTEMPT = re.compile(
     r"(?P<status>Accepted|Failed) (?P<method>password|publickey) for "
@@ -40,13 +40,13 @@ class SshRecord:
 
 
 class SshParser(Parser[SshRecord]):
-    """Parse Accepted and Failed password or publickey records tagged sshd."""
+    """Parse authentication attempts tagged sshd or sshd-session."""
 
     parser_id = "ssh"
-    version = "0.1.0"
+    version = "0.1.1"
 
     def detect(self, raw_log: str) -> bool:
-        """Recognize the sshd tag and a supported authentication attempt."""
+        """Recognize a supported OpenSSH program tag and authentication attempt."""
         try:
             self.extract(raw_log)
         except ParseError:
@@ -62,7 +62,7 @@ class SshParser(Parser[SshRecord]):
         timestamp, warning, remainder = split_syslog_timestamp(line)
         tagged = _TAGGED_MESSAGE.fullmatch(remainder)
         if tagged is None or (tagged["hostname"] is not None and timestamp is None):
-            raise ParseError("Expected an sshd program tag.")
+            raise ParseError("Expected an sshd or sshd-session program tag.")
 
         attempt = _ATTEMPT.fullmatch(tagged["message"].rstrip(" \t"))
         if attempt is None or (

@@ -3,6 +3,7 @@
 import asyncio
 import json
 import re
+import secrets
 import sqlite3
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager, suppress
@@ -19,6 +20,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException
 
+from logbridge.collection_api import collection_routes
+from logbridge.collection_queries import event_transport_details
 from logbridge.import_api import (
     DEFAULT_UPLOAD_LIMIT,
     import_routes,
@@ -56,6 +59,9 @@ class _SearchParameters(BaseModel):
     action: str | None = None
     has_warnings: bool | None = None
     import_id: str | None = Field(default=None, min_length=1, max_length=128)
+    collection_session: str | None = Field(default=None, min_length=1, max_length=128)
+    observed_ip: str | None = Field(default=None, max_length=128)
+    transport: Literal["udp", "tcp"] | None = None
     since: str | None = None
     until: str | None = None
     limit: int = Field(default=100, ge=1, le=100)
@@ -109,6 +115,7 @@ def create_app(
     if not isfinite(preview_ttl) or preview_ttl <= 0:
         raise ValueError("Preview lifetime must be finite and positive.")
     service = ImportService(database, ttl_seconds=preview_ttl)
+    mutation_token = secrets.token_urlsafe(32)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -238,6 +245,9 @@ def create_app(
         provenance = load_import_provenance(database, event_id)
         if provenance is not None:
             event["import_provenance"] = provenance
+        transport = event_transport_details(database, event_id)
+        if transport is not None:
+            event["transport_provenance"] = transport
         return event
 
     @app.get("/api/v1/events/{event_id}/verify", response_model=_Verification)
@@ -258,5 +268,6 @@ def create_app(
             ]
         }
 
-    app.include_router(import_routes(service, limit))
+    app.include_router(import_routes(service, limit, mutation_token))
+    app.include_router(collection_routes(database, mutation_token))
     return app

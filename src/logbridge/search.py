@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from ipaddress import ip_address
 from pathlib import Path
 
+from logbridge.collection_queries import present_provenance_tables
 from logbridge.normalization import normalize_iso_timestamp
 from logbridge.storage import connect_read_only, has_events_table
 
@@ -67,6 +68,9 @@ class EventQuery:
     action: str | None = None
     has_warnings: bool | None = None
     import_id: str | None = None
+    collection_session: str | None = None
+    observed_ip: str | None = None
+    transport: str | None = None
     since: str | None = None
     until: str | None = None
     limit: int = 100
@@ -90,15 +94,19 @@ class EventQuery:
             object.__setattr__(self, "protocol", self.protocol.upper())
         if self.has_warnings is not None and type(self.has_warnings) is not bool:
             raise ValueError("has_warnings must be a boolean")
-        if self.import_id is not None and not (
-            isinstance(self.import_id, str)
-            and 1 <= len(self.import_id) <= 128
-            and self.import_id.strip()
-            and self.import_id.isprintable()
-        ):
-            raise ValueError("import_id must contain 1 to 128 printable characters")
+        for field in ("import_id", "collection_session"):
+            value = getattr(self, field)
+            if value is not None and not (
+                isinstance(value, str)
+                and 1 <= len(value) <= 128
+                and value.strip()
+                and value.isprintable()
+            ):
+                raise ValueError(f"{field} must contain 1 to 128 printable characters")
+        if self.transport is not None and self.transport not in ("udp", "tcp"):
+            raise ValueError("transport must be udp or tcp")
 
-        for field in ("source_ip", "destination_ip"):
+        for field in ("source_ip", "destination_ip", "observed_ip"):
             value = getattr(self, field)
             if value is not None:
                 try:
@@ -150,22 +158,45 @@ def _where(
             "(coalesce(json_array_length(event_json, '$.validation_warnings'), 0) > 0) = ?"
         )
         parameters.append(int(query.has_warnings))
-    if query.import_id is not None:
-        has_imports = connection.execute(
-            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'event_import_items'"
-        ).fetchone()
-        if has_imports:
+    for value, table, key in (
+        (query.import_id, "event_import_items", "import_id"),
+        (query.collection_session, "collection_event_sessions", "session_id"),
+    ):
+        if value is None:
+            continue
+        if _has_table(connection, table):
             conditions.append(
-                "event_id IN (SELECT event_id FROM event_import_items WHERE import_id = ?)"
+                f"event_id IN (SELECT event_id FROM {table} WHERE {key} = ?)"
             )
-            parameters.append(query.import_id)
+            parameters.append(value)
         else:
             conditions.append("0")
+    if query.observed_ip is not None or query.transport is not None:
+        selects = []
+        for transport, table in present_provenance_tables(connection):
+            if query.transport in (None, transport):
+                sql = f"SELECT event_id FROM {table}"
+                if query.observed_ip is not None:
+                    sql += " WHERE sender_ip = ?"
+                    parameters.append(query.observed_ip)
+                selects.append(sql)
+        conditions.append(
+            f"event_id IN ({' UNION ALL '.join(selects)})" if selects else "0"
+        )
     for operator, bound in ((">=", query.since), ("<=", query.until)):
         if bound is not None:
             conditions.append(f"{_TIME_SQL} {operator} ?")
             parameters.append(bound)
     return (" WHERE " + " AND ".join(conditions) if conditions else ""), parameters
+
+
+def _has_table(connection: sqlite3.Connection, table: str) -> bool:
+    return (
+        connection.execute(
+            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?", (table,)
+        ).fetchone()
+        is not None
+    )
 
 
 def search_events(path: Path, query: EventQuery) -> Iterator[str]:

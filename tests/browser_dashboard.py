@@ -2,13 +2,16 @@
 
 import argparse
 import json
+import re
+import signal
 import socket
 import sqlite3
 import subprocess
 from contextlib import closing, contextmanager
 from pathlib import Path
+from select import select
 from tempfile import TemporaryDirectory
-from time import sleep
+from time import monotonic, sleep
 from urllib.error import URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import urlopen
@@ -59,6 +62,44 @@ def server(cli: Path, database: Path):
             yield origin
         finally:
             process.terminate()
+
+
+@contextmanager
+def collector(cli: Path, database: Path, transport: str):
+    with subprocess.Popen(
+        [
+            str(cli),
+            "collect",
+            "--transport",
+            transport,
+            "--port",
+            "0",
+            "--db",
+            str(database),
+        ],
+        cwd=database.parent,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+    ) as process:
+        try:
+            assert process.stderr is not None
+            assert select([process.stderr], [], [], 10)[0], (
+                f"{transport} collector did not start"
+            )
+            line = process.stderr.readline()
+            match = re.fullmatch(
+                rf"logbridge: collecting {transport} on 127\.0\.0\.1:(\d+)\n", line
+            )
+            assert match, line
+            yield process, ("127.0.0.1", int(match[1]))
+        finally:
+            if process.poll() is None:
+                process.send_signal(signal.SIGINT)
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
 
 
 def ingest(cli: Path, directory: Path) -> tuple[Path, list[dict]]:
@@ -412,6 +453,132 @@ def check_offline_docs(driver, origin: str, shots: Path) -> None:
     assert driver.save_screenshot(str(shots / "15-offline-api-docs.png"))
 
 
+def check_live_sources(
+    driver, origin: str, cli: Path, database: Path, shots: Path
+) -> None:
+    wait = WebDriverWait(
+        driver, 12, ignored_exceptions=(StaleElementReferenceException,)
+    )
+
+    def current(selector):
+        return driver.find_element(By.CSS_SELECTOR, selector)
+
+    def seen(selector, expected):
+        wait.until(
+            lambda browser: (
+                expected in browser.find_element(By.CSS_SELECTOR, selector).text
+            )
+        )
+
+    def count(key, expected):
+        wait.until(lambda _: current(f'[data-counter="{key}"]').text == str(expected))
+
+    def visible_inspector():
+        section = driver.find_element(
+            By.XPATH, '//*[@id="inspector"]//h3[.="Transport provenance"]/..'
+        )
+        driver.execute_script(
+            "arguments[0].scrollIntoView({block: 'center'});", section
+        )
+
+    def screenshot(name):
+        assert driver.execute_script(
+            "return document.documentElement.scrollWidth <= window.innerWidth + 1"
+        ), name
+        assert driver.save_screenshot(str(shots / (name + ".png")))
+
+    driver.execute_cdp_cmd(
+        "Emulation.setDeviceMetricsOverride",
+        {"width": 1440, "height": 1160, "deviceScaleFactor": 1, "mobile": False},
+    )
+    ufw, _, ssh, nginx, allow = (SAMPLES / "mixed.log").read_bytes().splitlines()
+    driver.get(origin + "/#sources")
+    seen("main h1", "Sources")
+    count("received", 0)
+    with (
+        collector(cli, database, "udp") as (udp_process, udp),
+        collector(cli, database, "tcp") as (tcp_process, tcp),
+        socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender,
+        socket.create_connection(tcp, timeout=5) as stream,
+    ):
+        sender.sendto(ufw, udp)
+        sender.sendto(b"synthetic unrecognized fixture", udp)
+        stream.sendall(ssh + b"\n" + str(len(nginx)).encode("ascii") + b" " + nginx)
+        count("accepted", 3)
+        count("rejected", 1)
+        count("active_tcp_connections", 1)
+        seen(".collection-diagnostics", "Malformed or unsupported record")
+        assert (
+            len(
+                driver.find_elements(By.CSS_SELECTOR, '[data-session-status="running"]')
+            )
+            == 2
+        )
+        current("#collection-refresh-toggle").click()
+        seen("#collection-refresh-toggle", "Resume")
+        sender.sendto(allow, udp)
+        deadline = monotonic() + 10
+        while True:
+            with closing(sqlite3.connect(database)) as connection:
+                stored = connection.execute("SELECT count(*) FROM events").fetchone()[0]
+            if stored == 4:
+                break
+            assert monotonic() < deadline
+            sleep(0.025)
+        assert current('[data-counter="accepted"]').text == "3"
+        current("#collection-refresh-toggle").click()
+        count("accepted", 4)
+        count("received", 5)
+        count("dropped", 0)
+        screenshot("16-sources-desktop")
+
+        peer_selector = '.observed-sources .source-event-link[href*="transport=tcp"]'
+        seen(peer_selector, "127.0.0.1")
+        current(peer_selector).click()
+        seen(".filter-chips", "Observed peer IP")
+        seen(".pagination", "1–2 of 2")
+        current(".event-table tbody button").click()
+        seen("#inspector", "Transport provenance")
+        seen("#inspector", str(stream.getsockname()[1]))
+        current("#inspector .inspector-section:nth-child(2) button").click()
+        seen(".verification-result", "Verified")
+        visible_inspector()
+        screenshot("17-live-inspector-desktop")
+
+        driver.execute_cdp_cmd(
+            "Emulation.setDeviceMetricsOverride",
+            {"width": 390, "height": 844, "deviceScaleFactor": 1, "mobile": True},
+        )
+        driver.get(origin + "/#sources")
+        count("accepted", 4)
+        screenshot("18-sources-mobile")
+        current(peer_selector).click()
+        seen(".pagination", "1–2 of 2")
+        current(".event-table tbody button").click()
+        seen("#inspector", "Transport provenance")
+        visible_inspector()
+        screenshot("19-live-inspector-mobile")
+
+        for process in (udp_process, tcp_process):
+            process.send_signal(signal.SIGINT)
+            assert process.wait(timeout=5) == 0
+        driver.get(origin + "/#sources")
+        wait.until(
+            lambda browser: (
+                len(
+                    browser.find_elements(
+                        By.CSS_SELECTOR, '[data-session-status="stopped"]'
+                    )
+                )
+                == 2
+            )
+        )
+        count("active_tcp_connections", 0)
+    print(
+        "Live Sources verified 2 sessions, 2 sources, 5 received, 4 accepted, 1 rejected, and no drops."
+    )
+
+
 def check_external_network_blocked(driver) -> None:
     try:
         driver.get("https://logbridge-offline-probe.invalid/")
@@ -488,6 +655,12 @@ def main() -> None:
             with server(options.cli.absolute(), imports_db) as origin:
                 check_import_browser(
                     driver, origin, imports_db, source, options.screenshots
+                )
+            live_db = temp / "live.sqlite3"
+            live_db.touch()
+            with server(options.cli.absolute(), live_db) as origin:
+                check_live_sources(
+                    driver, origin, options.cli.absolute(), live_db, options.screenshots
                 )
             empty = temp / "empty.sqlite3"
             with closing(sqlite3.connect(empty)):

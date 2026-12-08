@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from logbridge.parsers import ParseError
+from logbridge.parsers.registry import record_parser
 from logbridge.parsers.ssh import SshParser
 
 SAMPLE = Path(__file__).resolve().parents[1] / "datasets" / "samples" / "ssh.log"
@@ -39,7 +40,7 @@ def test_synthetic_sample_maps_password_and_publickey_outcomes() -> None:
     assert accepted.event_type == "login"
     assert accepted.source_type == "openssh"
     assert accepted.parser_id == "ssh"
-    assert accepted.parser_version == "0.1.0"
+    assert accepted.parser_version == "0.1.1"
     assert accepted.source_ip == ip_address("192.0.2.10")
     assert accepted.normalized_timestamp == datetime(
         2026, 12, 5, 10, 34, 56, tzinfo=UTC
@@ -76,6 +77,31 @@ def test_failed_key_description_and_raw_line_endings() -> None:
     assert event.invalid_user is True
     assert event.normalized_timestamp is None
     assert event.validation_warnings == ()
+
+
+@pytest.mark.parametrize("tag", ["sshd", "sshd-session"])
+@pytest.mark.parametrize(
+    ("status", "outcome"), [("Accepted", "success"), ("Failed", "failure")]
+)
+def test_auto_detects_tagged_openssh_syslog_attempt(
+    tag: str, status: str, outcome: str
+) -> None:
+    description = "ED25519 SHA256:synthetic-key-description"
+    raw = (
+        f"<38>Dec  8 19:26:39 {tag}[14]: {status} publickey for alice "
+        f"from 192.0.2.10 port 54516 ssh2: {description}"
+    )
+    event = record_parser("auto")(raw)
+    assert event.parser_id == "ssh"
+    assert event.raw_log == raw
+    assert event.username == "alice"
+    assert event.auth_method == "publickey"
+    assert event.outcome == outcome
+    assert event.source_ip == ip_address("192.0.2.10")
+    assert event.source_port == 54516
+    assert event.original_timestamp == "Dec  8 19:26:39"
+    assert event.normalized_timestamp is None
+    assert event.unmapped_fields == {"public_key_description": (description,)}
 
 
 @pytest.mark.parametrize(
@@ -124,7 +150,11 @@ def test_syslog_timestamp_without_offset_is_ambiguous() -> None:
         f"Dec  5 10:35:00 gateway.example auth-helper[1025]: {ATTEMPT}",
         f"Dec  5 10:35:00 gateway.example mailer: sshd[1025]: {ATTEMPT}",
         f"Dec  5 10:35:00 gateway.example sshd-helper[1025]: {ATTEMPT}",
+        f"Dec  5 10:35:00 gateway.example sshd-session-helper[1025]: {ATTEMPT}",
+        f"Dec  5 10:35:00 gateway.example sshd-auth[1025]: {ATTEMPT}",
         f"Dec  5 10:35:00 gateway.example sshd[1025]: audited message: {ATTEMPT}",
+        "<38>Dec  8 19:26:39 sshd-session[14]: Postponed publickey for alice "
+        "from 192.0.2.10 port 54516 ssh2 [preauth]",
         PREFIX + "Invalid user guest from 2001:db8::10 port 53000",
         PREFIX
         + "Accepted keyboard-interactive for alice from 192.0.2.10 port 51234 ssh2",

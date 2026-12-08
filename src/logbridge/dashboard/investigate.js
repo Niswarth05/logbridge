@@ -10,7 +10,7 @@ const formats = {
     ssh: {
         name: "OpenSSH",
         format: "sshd authentication log",
-        description: "Parses accepted and failed SSH2 password and public-key attempts tagged sshd, including invalid-user attempts.",
+        description: "Parses accepted and failed SSH2 password and public-key attempts tagged sshd or sshd-session, including invalid-user attempts.",
         example: "Dec  5 10:34:56 example sshd[124]: Failed password for demo from 198.51.100.20 port 51320 ssh2",
     },
     ufw: {
@@ -228,7 +228,7 @@ function details(fields) {
 function drawEvent(body, id, event, signal) {
     const eventId = String(event.event_id ?? id);
     const rawLog = typeof event.raw_log === "string" ? event.raw_log : "";
-    const { import_provenance: provenance, ...storedEvent } = event;
+    const { import_provenance: provenance, transport_provenance: transport, ...storedEvent } = event;
     const json = JSON.stringify(storedEvent, null, 2);
     const {
         event_id, raw_log, parser_id, parser_version, original_timestamp, normalized_timestamp,
@@ -263,6 +263,15 @@ function drawEvent(body, id, event, signal) {
             ["Successful records", provenance.successful],
             ["Rejected records", provenance.rejected],
         ]))] : []),
+        ...(transport ? [section("Transport provenance", details([
+            ["Observed peer IP", transport.observed_ip],
+            ["Observed peer port", transport.peer_port],
+            ["Transport", transport.transport],
+            ["Received at (UTC)", transport.received_at],
+            ["Collection session", transport.session_id],
+            ["Original payload bytes", transport.payload_bytes],
+            ["Payload SHA-256", transport.payload_sha256],
+        ]), node("p", "panel-description", "Peer details come from the local socket. The event digest covers the saved event JSON."))] : []),
         section("Normalized fields", details(Object.entries(normalized).map(([key, value]) => [key.replaceAll("_", " "), value]))),
         section("Unmapped fields", codeBlock(JSON.stringify(unmapped_fields ?? {}, null, 2)),
             ...(unmapped_tokens?.length ? [codeBlock(JSON.stringify(unmapped_tokens, null, 2))] : [])),

@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import signal
 import sqlite3
 import sys
 from collections.abc import Sequence
@@ -9,6 +10,7 @@ from contextlib import nullcontext
 from importlib.metadata import version
 from pathlib import Path
 
+from logbridge.collector import DEFAULT_HOST, DEFAULT_PORT, CollectorError, collect_udp
 from logbridge.parsers import ParseError
 from logbridge.parsers.registry import PARSERS as _PARSERS
 from logbridge.parsers.registry import record_parser
@@ -19,6 +21,7 @@ from logbridge.storage import (
     open_event_database,
     verify_event,
 )
+from logbridge.tcp_collector import collect_tcp
 
 
 def _display(value: str | Path) -> str:
@@ -152,6 +155,57 @@ def _serve(db_path: Path, port: int) -> int:
     return 0
 
 
+def _collect(
+    db_path: Path, transport: str, host: str, port: int, parser_name: str
+) -> int:
+    stopping = False
+
+    def request_stop(_signum: int, _frame: object) -> None:
+        nonlocal stopping
+        stopping = True
+
+    def announce(address: str, bound_port: int) -> None:
+        endpoint = f"[{address}]" if ":" in address else address
+        print(
+            f"logbridge: collecting {transport} on {endpoint}:{bound_port}",
+            file=sys.stderr,
+            flush=True,
+        )
+
+    previous = {
+        signum: signal.signal(signum, request_stop)
+        for signum in (signal.SIGINT, signal.SIGTERM)
+    }
+    try:
+        exit_code = 0
+        try:
+            receive = collect_tcp if transport == "tcp" else collect_udp
+            stats = receive(
+                db_path,
+                lambda: stopping,
+                host=host,
+                port=port,
+                parser_name=parser_name,
+                on_ready=announce,
+            )
+        except CollectorError as error:
+            print(f"logbridge: {_display(str(error))}", file=sys.stderr)
+            stats = error.stats
+            exit_code = 1
+        except ValueError as error:
+            print(f"logbridge: {_display(str(error))}", file=sys.stderr)
+            return 2
+        print(
+            f"logbridge: received={stats.received} accepted={stats.accepted} "
+            f"rejected={stats.rejected} dropped={stats.dropped}",
+            file=sys.stderr,
+        )
+        return exit_code
+    finally:
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run LogBridge and return an exit status."""
     parser = argparse.ArgumentParser(
@@ -172,6 +226,29 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parse_command.add_argument(
         "--db", type=Path, help="store parsed events in this SQLite file"
+    )
+
+    collect_command = subcommands.add_parser(
+        "collect", help="receive UDP or TCP Syslog"
+    )
+    collect_command.add_argument("--transport", choices=("udp", "tcp"), default="udp")
+    collect_command.add_argument(
+        "--host", default=DEFAULT_HOST, help=f"listen address (default: {DEFAULT_HOST})"
+    )
+    collect_command.add_argument(
+        "--port",
+        type=int,
+        default=DEFAULT_PORT,
+        help=f"listen port (default: {DEFAULT_PORT}, 0 selects a free port)",
+    )
+    collect_command.add_argument(
+        "--parser",
+        choices=(*_PARSERS, "auto"),
+        default="auto",
+        help="parser to use, or auto to detect each message (default: auto)",
+    )
+    collect_command.add_argument(
+        "--db", type=Path, required=True, help="SQLite event database"
     )
 
     get_command = subcommands.add_parser("get", help="retrieve a stored event by ID")
@@ -228,6 +305,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "parse":
         return _parse_file(args.file, args.parser, args.db)
+    if args.command == "collect":
+        return _collect(args.db, args.transport, args.host, args.port, args.parser)
     if args.command == "get":
         return _get_event(args.event_id, args.db)
     if args.command == "verify":

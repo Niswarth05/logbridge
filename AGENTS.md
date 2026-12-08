@@ -2,13 +2,17 @@
 
 ## Project scope
 
-LogBridge is an offline-first, vendor-agnostic Universal Log Pre-processing Framework inspired by SIH26156. The v0.2.0 release provides a standardized event model, UFW, OpenSSH, and Nginx parsers, and a file-based CLI with optional SQLite storage, verification, and search. The v0.3.0 release adds a local API, investigation dashboard, offline API documentation, and browser-based file import. AI and live log collection are outside this milestone.
+LogBridge is an offline-first, vendor-agnostic Universal Log Pre-processing Framework inspired by SIH26156. The v0.2.0 release provides a standardized event model, UFW, OpenSSH, and Nginx parsers, and a file-based CLI with optional SQLite storage, verification, and search. The v0.3.0 release adds a local API, investigation dashboard, offline API documentation, and browser-based file import. The v0.4.0 release adds UDP and TCP collection, session monitoring, and observed source provenance. AI and other live transports are outside this release.
 
 ## Architecture
 
 - `src/logbridge/event.py` defines the source-independent event model and its JSON representation.
 - `src/logbridge/parsers/` defines the parser interface and the UFW, OpenSSH, and Nginx implementations. `src/logbridge/normalization.py` handles shared field conversions independently of field extraction.
-- `src/logbridge/cli.py` handles argument parsing, streams input files, and reports per-record failures.
+- `src/logbridge/cli.py` handles argument parsing, streams input files, and owns signal handling and diagnostics for the standalone collector.
+- `src/logbridge/collector.py` receives UDP datagrams and provides a bounded queue and single parser and database writer shared by the live transports.
+- `src/logbridge/tcp_collector.py` manages concurrent TCP clients, idle timeouts, and queue backpressure. `src/logbridge/tcp_framing.py` extracts complete payloads from a byte stream before parsing.
+- `src/logbridge/collector_storage.py` commits the original message bytes and the receiver's observations with the digested event. Keep sender metadata separate from claimed log fields and from browser import provenance.
+- `src/logbridge/collection_monitor.py` records session lifecycle and aggregated diagnostic codes. Link session IDs to events in the same transaction as transport provenance. `src/logbridge/collection_queries.py` derives stale sessions from saved heartbeats and groups accepted messages by observed IP and transport. Labels remain separate from evidence. `src/logbridge/collection_api.py` exposes these views to the dashboard.
 - `src/logbridge/storage.py` stores serialized events and SHA-256 digests and handles read-only lookups.
 - `src/logbridge/search.py` provides reusable read-only filters, ordering, pagination, and counts.
 - `src/logbridge/api.py` serves the optional loopback API and dashboard.

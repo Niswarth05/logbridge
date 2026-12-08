@@ -3,10 +3,14 @@ VENV ?= .venv
 VENV_PYTHON := $(VENV)/bin/python
 DB ?= events.sqlite3
 PORT ?= 8000
+SYSLOG_HOST ?= 127.0.0.1
+SYSLOG_PORT ?= 1514
+SYSLOG_TRANSPORT ?= udp
+COLLECT_PARSER ?= auto
 
 .DEFAULT_GOAL := help
 .DELETE_ON_ERROR:
-.PHONY: help venv install test lint run serve
+.PHONY: help venv install test lint run serve collect
 
 help:
 	@printf '%s\n' \
@@ -15,7 +19,8 @@ help:
 		'make test     Run the test suite' \
 		'make lint     Check lint and formatting with Ruff' \
 		'make run      Run the LogBridge CLI' \
-		'make serve    Start the local API (DB=events.sqlite3 PORT=8000)'
+		'make serve    Start the local API (DB=events.sqlite3 PORT=8000)' \
+		'make collect  Receive Syslog (SYSLOG_TRANSPORT=udp or tcp, SYSLOG_PORT=1514)'
 
 venv: $(VENV_PYTHON)
 
@@ -37,3 +42,7 @@ run: venv
 
 serve: venv
 	"$(VENV_PYTHON)" -m logbridge serve --db "$(DB)" --port "$(PORT)"
+
+collect: venv
+	"$(VENV_PYTHON)" -m logbridge collect --transport "$(SYSLOG_TRANSPORT)" --host "$(SYSLOG_HOST)" \
+		--port "$(SYSLOG_PORT)" --parser "$(COLLECT_PARSER)" --db "$(DB)"

@@ -1,10 +1,11 @@
 import { eventTable, renderExplorer } from "./events.js";
 import { renderImport } from "./imports.js";
 import { renderInspector, renderIntegrity, renderParsers } from "./investigate.js";
+import { renderSources } from "./sources.js";
 import { api, node, pageHeading, stateNote, unknown } from "./ui.js";
 
 const pages = {
-  overview: "Overview", events: "Events", import: "Import", parsers: "Parsers", integrity: "Integrity",
+  overview: "Overview", events: "Events", sources: "Sources", import: "Import", parsers: "Parsers", integrity: "Integrity",
 };
 const shell = document.querySelector("#shell");
 const sidebar = document.querySelector("#sidebar");
@@ -255,6 +256,7 @@ function updateView(refresh = false) {
     const render = {
       overview: () => renderOverview(main, controller.signal),
       events: () => renderExplorer(main, params, actions, controller.signal),
+      sources: () => renderSources(main, controller.signal),
       import: () => renderImport(main, controller.signal),
       parsers: () => renderParsers(main, controller.signal),
       integrity: () => renderIntegrity(main, params, actions, controller.signal),

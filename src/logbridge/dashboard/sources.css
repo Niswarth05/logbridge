@@ -1,0 +1,120 @@
+.collection-controls,
+.collection-label-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.collection-panel {
+  margin-bottom: 16px;
+  min-width: 0;
+}
+
+.collection-distribution {
+  margin-bottom: 0;
+}
+
+.collection-table td {
+  white-space: normal;
+}
+
+.collection-table th {
+  white-space: nowrap;
+}
+
+.collection-session-status,
+.observed-source-name {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+.observed-source-label {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.observed-source-sessions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 9px;
+}
+
+.collection-label-editor {
+  padding: 12px 18px;
+  background: var(--canvas);
+  border-bottom: 1px solid var(--rule);
+}
+
+.collection-label-form {
+  display: grid;
+  gap: 7px;
+  max-width: 440px;
+}
+
+.collection-label-form > p:empty {
+  display: none;
+}
+
+.collection-notices:empty {
+  display: none;
+}
+
+.collection-notices {
+  margin-bottom: 16px;
+}
+
+@media (max-width: 700px) {
+  .collection-table,
+  .collection-table tbody {
+    display: block;
+    min-width: 0;
+  }
+
+  .collection-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .collection-table tr {
+    display: grid;
+    padding-block: 7px;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .collection-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .collection-table td {
+    display: grid;
+    grid-template-columns: minmax(6.5em, 32%) minmax(0, 1fr);
+    align-items: baseline;
+    gap: 6px 10px;
+    min-width: 0;
+    border: 0;
+    padding-block: 4px;
+    overflow-wrap: anywhere;
+  }
+
+  .collection-table td:nth-child(n) {
+    white-space: normal;
+  }
+
+  .collection-table td::before {
+    content: attr(data-label);
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 640;
+  }
+
+  .collection-table td .button {
+    justify-self: start;
+  }
+}

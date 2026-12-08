@@ -4,6 +4,8 @@ LogBridge is a Universal Log Pre-processing Framework inspired by Smart India Ha
 
 Version 0.3.0 adds an investigation dashboard, a local HTTP API with offline Swagger UI, and browser-based file import with provenance. The CLI supports offline UFW, OpenSSH, and Nginx parsing, optional SQLite storage, SHA-256 verification, and read-only search. [Changelog](CHANGELOG.md)
 
+Version 0.4.0 adds live UDP and TCP Syslog collection, collector sessions, observed-source monitoring, and transport provenance. [Changelog](CHANGELOG.md)
+
 ## Getting started
 
 Use Python 3.11 or newer, Git, and GNU Make. On Kali Linux, install the `python3-venv` package if virtual environment support is missing. In VS Code, select `.venv/bin/python` as the Python interpreter after installation.
@@ -51,7 +53,7 @@ The parser accepts text records with a `BLOCK` or `ALLOW` marker. Other UFW verd
 python -m logbridge parse datasets/samples/ssh.log --parser ssh
 ```
 
-The SSH parser matches the `sshd:` or `sshd[PID]:` program tag and `Accepted` or `Failed` SSH2 attempts for `password` and `publickey`. It accepts bare program tags and tags following a traditional syslog or ISO timestamp. An optional trailing public-key description is preserved in `unmapped_fields.public_key_description`. Standalone `Invalid user` notices and unrelated records produce stderr diagnostics without emitting an event. [OpenSSH authentication log format](https://github.com/openssh/openssh-portable/blob/master/auth.c)
+The SSH parser matches the exact `sshd` and `sshd-session` program tags, with an optional PID, followed by an `Accepted` or `Failed` SSH2 attempt for `password` or `publickey`. It accepts bare program tags and tags following a traditional syslog or ISO timestamp. An optional trailing public-key description is preserved in `unmapped_fields.public_key_description`. Standalone `Invalid user` notices, session notices, and unrelated records produce stderr diagnostics without emitting an event. [OpenSSH authentication log format](https://github.com/openssh/openssh-portable/blob/master/auth.c)
 
 Events include `username`, `auth_method`, `outcome` (`success` or `failure`), and the client IP and port. The `invalid_user` field is `true` when the attempt explicitly marks the user as invalid. `destination_port` is `null` for these forms because the server port is absent. Malformed client addresses and ports remain in `unmapped_fields` and generate validation warnings. Timestamp handling and file exit statuses follow the same rules as UFW.
 
@@ -117,6 +119,93 @@ Search returns the original stored JSON as JSON Lines, newest normalized event t
 
 The default page contains up to 100 matches. Use `--limit` to set the page size and `--offset` to skip matches. `--count` prints the total as a single integer regardless of pagination. Search opens current and legacy databases read-only and uses SQLite's JSON functions to filter saved events.
 
+## Collect UDP Syslog
+
+Start the collector in one terminal. It binds to `127.0.0.1:1514` by default and writes to the specified SQLite database.
+
+```sh
+logbridge collect --transport udp --host 127.0.0.1 --port 1514 --parser auto --db events.sqlite3
+```
+
+`make collect` uses the same defaults. Override `DB`, `SYSLOG_HOST`, `SYSLOG_PORT`, or `COLLECT_PARSER` as needed. The listen address can be an IPv4 or IPv6 literal, and port `0` requests an available port from the OS. Use `auto`, `ufw`, `ssh`, or `nginx` as the parser. The collector accepts one parser-compatible UTF-8 record per datagram, including conventional priority-prefixed BSD Syslog records. General RFC 5424 envelope and structured-data parsing is outside this stage.
+
+In a second terminal, send a synthetic SSH attempt with util-linux `logger` and inspect the database.
+
+```sh
+logger --udp --server 127.0.0.1 --port 1514 --rfc3164 --tag sshd \
+  'Failed password for demo from 192.0.2.10 port 51234 ssh2'
+logbridge search --db events.sqlite3 --parser ssh
+```
+
+Press **Ctrl+C** or send `SIGTERM` to stop receiving and finish work already in the application's queue. The collector reports `received`, `accepted`, `rejected`, and `dropped` on stderr. The defaults are 8 KiB per datagram and 256 pending datagrams. Oversized, malformed, unsupported, and invalid UTF-8 messages count as rejected. A full queue drops the arriving datagram. A database write failure stops the collector with a nonzero status. The failed event and any remaining queued datagrams count as dropped.
+
+For each accepted event, the collector saves its original datagram bytes as a BLOB in `udp_event_provenance`, linked by event ID. The row records the observed sender IP and port, the local UTC reception time, and the transport. The normalized event's network endpoints and timestamp come from the log text, and `raw_log` retains the full decoded datagram including its priority prefix and line ending. Use `logbridge.collector_storage.load_udp_provenance` for read-only access in Python. The existing event digest covers event JSON. The separate transport row is outside that digest.
+
+UDP can lose, duplicate, or reorder messages. The counters cover datagrams read by the application and exclude network and kernel losses. Plaintext UDP lacks encryption, delivery acknowledgments, and sender authentication. The observed sender may be a relay, and source addresses can be inaccurate or spoofed. Keep the default loopback binding for local collection and use a trusted network if you opt into a non-loopback address. [UDP Syslog reliability and security considerations](https://www.rfc-editor.org/rfc/rfc5426.html#section-4)
+
+## Collect TCP Syslog
+
+TCP uses the same default address, port, and parser selection as UDP.
+
+```sh
+logbridge collect --transport tcp --host 127.0.0.1 --port 1514 --parser auto --db events.sqlite3
+# Equivalent Makefile target
+make collect SYSLOG_TRANSPORT=tcp
+```
+
+Send a synthetic octet-counted SSH message with util-linux `logger`.
+
+```sh
+logger --tcp --server 127.0.0.1 --port 1514 --rfc3164 --octet-count --tag sshd \
+  'Failed password for demo from 192.0.2.10 port 51234 ssh2'
+logbridge search --db events.sqlite3 --parser ssh
+```
+
+TCP detects framing at each message boundary. ASCII decimal digits followed by a space give the byte length for an RFC 6587 octet-counted message. Other messages end with LF or CRLF. The original payload excludes the count prefix or line delimiter. An octet-counted payload can include a trailing newline as part of its counted bytes. As with UDP, payloads must contain one supported UTF-8 log record. [RFC 6587 framing](https://www.rfc-editor.org/rfc/rfc6587.html#section-3.4)
+
+The TCP listener allows 16 active connections by default. Each client has its own bounded framing buffer and a 30-second idle timeout. The maximum payload is 8 KiB and the writer queue holds 256 messages. A full queue pauses reads and applies TCP backpressure. An oversized or malformed frame closes the affected connection. A complete frame with invalid UTF-8 or an unrecognized message is rejected, and the connection can continue. A partial frame at connection close or idle timeout is rejected. Ctrl+C or `SIGTERM` stops new reads and drains complete messages already read into the application. A database failure stops collection with a nonzero exit status.
+
+The TCP collector stores message bytes and the observed peer IP, peer port, local UTC reception time, and transport in `tcp_event_provenance`. The event JSON and its digest are committed in the same transaction. Use `logbridge.collector_storage.load_tcp_provenance` for read-only access in Python. The UDP provenance table and historical event payloads retain their existing schema and contents.
+
+TCP delivery acknowledges bytes at the transport layer. It cannot confirm that LogBridge parsed or committed a message. Plaintext TCP provides neither sender authentication nor encryption, and the observed peer may be a relay. Keep the loopback default for local collection. [RFC 6587 message transfer](https://www.rfc-editor.org/rfc/rfc6587.html#section-3) · [Security considerations](https://www.rfc-editor.org/rfc/rfc6587.html#section-5)
+
+### Collection persistence
+
+A collector counts a message as accepted after SQLite commits its event JSON, event SHA-256, original message bytes, transport provenance, and session link in one transaction. A failed write rolls back that message and stops the collector with a nonzero status. Earlier commits remain available. Buffered messages can be lost if the process exits before committing them, and the transports provide no application-level persistence acknowledgment. Session counters are saved separately at heartbeats and shutdown.
+
+Collectors add provenance and session tables as needed. Existing event JSON and recorded digests stay byte-for-byte intact, and historical events with no recorded digest retain that status.
+
+## Monitor live collection
+
+Point the collectors and dashboard at the same SQLite file. UDP and TCP can listen on the same numbered port. Run each command in its own terminal.
+
+```sh
+logbridge collect --transport udp --db events.sqlite3
+logbridge collect --transport tcp --db events.sqlite3
+logbridge serve --db events.sqlite3
+```
+
+Open **Sources** in the dashboard. The page refreshes every three seconds and can be paused. It shows collector sessions and counters, accepted events per UTC minute, and recent diagnostic counts. A source is an observed peer IP and transport pair derived from accepted events. Select a source or session to see its events, and use **Edit label** to give a source a descriptive name. Active TCP connections are a separate count. UDP sends individual datagrams, and an observed IP may belong to a relay or be spoofed. Source labels and observed addresses provide no authentication.
+
+Collectors record a heartbeat about once a second. A saved running session becomes **Stale** after 15 seconds without a heartbeat. A graceful exit records **Stopped**. **Failed** requires a recorded failure. If SQLite is unavailable at termination, stderr reports the failure and the session can age into **Stale**, with its termination time unknown. Counters are sampled at heartbeat time and saved again at shutdown. The database keeps the latest 500 diagnostic entries with codes and counts, without raw log content.
+
+The event inspector shows the observed peer address and port, transport, reception time, session ID, and original payload size and SHA-256. Transport provenance and labels are separate from the digested event JSON. The payload SHA-256 is computed from the stored transport bytes for display. Existing collected events can appear as observed sources with an unknown collection session.
+
+Use the following endpoints with the local API. List endpoints accept `limit` and `offset`, with a maximum page size of 100.
+
+| Endpoint | Result |
+| --- | --- |
+| `GET /api/v1/sources` | Peer observations with time bounds, counts, parser distribution, and recent session IDs |
+| `GET /api/v1/sources/{transport}/{observed_ip}` | One peer and a page of its collection session IDs |
+| `PATCH /api/v1/sources/{transport}/{observed_ip}` | Set a descriptive label or clear it with JSON `{"label": null}` |
+| `GET /api/v1/collections/sessions` | Persisted sessions and heartbeat-based status |
+| `GET /api/v1/collections/stats` | Session counters, active TCP connections, and accepted-event activity |
+| `GET /api/v1/collections/diagnostics` | Recent sanitized diagnostic counts |
+| `GET /api/v1/events?observed_ip=127.0.0.1&transport=tcp` | Stored events from that observed peer |
+| `GET /api/v1/events?collection_session=SESSION_ID` | Stored events accepted by that collector session |
+
+The label endpoint requires the same-origin and CSRF protections used for browser import. Event queries distinguish `observed_ip` from `source_ip`, which comes from the log text. Session counters cover monitored collector runs. The source, parser, and activity views also include older events with transport provenance.
+
 ## Run the local dashboard and API
 
 Install the optional API dependencies in the development environment, then choose the event database at startup.
@@ -166,11 +255,34 @@ The optional browser check uses Chromium, matching ChromeDriver, and Python Sele
 python tests/browser_dashboard.py --screenshots /tmp/logbridge-screenshots
 ```
 
+## Test with real Linux services
+
+On Kali or Debian, use a regular user with rootless user, network, mount, and PID namespaces enabled. The lab requires OpenSSH client and server, Nginx, `ip`, `unshare`, `mount`, an existing `/dev/log` socket, Chromium with matching ChromeDriver, and Python Selenium. Install LogBridge with the `api` extra in its virtual environment first.
+
+```sh
+.venv/bin/python -m pip install -e '.[api]'
+/usr/bin/python3 tests/real_linux_lab.py --cli .venv/bin/logbridge
+```
+
+The lab creates a private loopback network, overlays `/dev/log` with a private capture socket inside its mount namespace, and starts disposable OpenSSH and Nginx instances with temporary keys and configs. It makes one successful and one rejected public-key login and requests HTTP 200 and 403 responses. The lab forwards native OpenSSH Syslog datagrams and Nginx combined access records to both collectors while Chromium is on the Sources page. It compares the stored events with the observed service behavior, the original bytes, and the recorded peer metadata. The lab cleans up its files and leaves host service configuration and firewall state untouched.
+
+In a Kali run with OpenSSH 10.6p1 and Nginx 1.30.4, each transport reported **16 received, 4 accepted, 12 rejected, and 0 dropped**. All four supported records were identified on each transport and all eight digests verified. The rejected records were unsupported OpenSSH startup, connection, and session notices. The notice count can vary between runs.
+
+- OpenSSH emitted the supported attempts under `sshd-session` with a traditional timestamp and no hostname in the local Syslog datagram. SSH parser revision `0.1.1` recognizes that exact tag. The timestamp text is retained and the normalized time remains unknown because the record supplies neither year nor offset.
+- Nginx logged `\x22` and `\x5C` for quotes and backslashes in the user agent. The parser retained those escapes and the percent-encoded request target. The real 403 sent 153 body bytes in this run, while the synthetic acceptance fixture supplies zero.
+- Real UFW validation remains pending. The Kali lab lacked UFW and an isolated VM runtime. Synthetic UFW tests cover the supported block and allow records. For real UFW evidence, use a disposable VM with its own kernel and UFW enabled on an isolated network. Limit traffic to a lab peer and a dedicated test port. Read the guest kernel journal in a text format such as `journalctl -k -o short-iso`, forward its observed `[UFW BLOCK]` or `[UFW ALLOW]` lines, and compare them with the stored events. By default, Netfilter kernel `LOG` output is restricted to the initial network namespace. [Linux Netfilter settings](https://docs.kernel.org/6.17/networking/netfilter-sysctl.html) · [UFW manual](https://manpages.debian.org/unstable/ufw/ufw.8.en.html)
+
+Use one supported UTF-8 record per message. Journal JSON, untagged SSH diagnostic output, and custom Nginx access formats require a compatible text export or parser. The lab uses temporary service logs generated by its own requests. Keep host logs and credentials out of the test fixtures.
+
 ## Repository layout
 
 - `src/logbridge/event.py` defines the event model and JSON representation.
 - `src/logbridge/parsers/` contains the parser interface and UFW, OpenSSH, and Nginx implementations. `src/logbridge/normalization.py` provides shared field conversions.
-- `src/logbridge/cli.py` streams input files and writes JSON Lines.
+- `src/logbridge/cli.py` provides commands for file parsing, live collection, storage queries, and the local server.
+- `src/logbridge/collector.py` receives UDP datagrams and provides a shared parser and SQLite writer for live collection.
+- `src/logbridge/tcp_collector.py` manages TCP connections and backpressure. `src/logbridge/tcp_framing.py` handles octet-counted and line-delimited frames.
+- `src/logbridge/collector_storage.py` saves message bytes and receiver observations alongside digested events in SQLite.
+- `src/logbridge/collection_monitor.py` saves session heartbeats, counters, and bounded diagnostics. `src/logbridge/collection_queries.py` and `src/logbridge/collection_api.py` provide the monitoring and observed-source views.
 - `src/logbridge/storage.py` stores and retrieves serialized events in SQLite.
 - `src/logbridge/search.py` provides reusable read-only event filters and pagination.
 - `src/logbridge/api.py` exposes the optional local HTTP API.

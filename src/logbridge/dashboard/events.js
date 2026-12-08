@@ -14,6 +14,9 @@ const FILTERS = [
     { name: "http_status", label: "HTTP status", min: 100, max: 599 },
     { name: "has_warnings", label: "Has warnings", options: ["true", "false"] },
     { name: "import_id", label: "Import ID" },
+    { name: "observed_ip", label: "Observed peer IP" },
+    { name: "transport", label: "Collection transport", options: ["udp", "tcp"] },
+    { name: "collection_session", label: "Collection session" },
     { name: "since", label: "From (local time)", date: true },
     { name: "until", label: "To (local time)", date: true },
 ];

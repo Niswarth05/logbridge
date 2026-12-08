@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0
+
+- Added loopback-first UDP and TCP Syslog collection with automatic or explicit parser selection. TCP supports LF, CRLF, and octet-counted framing, bounded concurrent connections, idle timeouts, and backpressure. Both collectors bound message sizes and queues and drain complete queued records during graceful shutdown.
+- Added persisted collector sessions with heartbeats, counters, failure codes, and bounded diagnostics. The API and Sources page show session state, observed peers and labels, active TCP connections, parser and transport counts, and recent activity. Event filters and the inspector expose collection and transport provenance.
+- Commit accepted events, their SHA-256 digests, original payload bytes, observed sender and reception details, and session links in one SQLite transaction. Write failures stop collection and preserve earlier commits. Schema updates preserve historical event JSON and digests.
+- Updated OpenSSH parser to revision `0.1.1` for the exact `sshd-session` tag observed in OpenSSH 10.6p1. Startup, connection, and session notices remain unsupported. In the isolated Kali lab, each transport detected two actual OpenSSH authentication attempts and two Nginx 1.30.4 access records, with all eight digests verified. Real UFW validation remains pending, with synthetic parser and collector coverage in place.
+- Plaintext transports provide no sender authentication or encryption. UDP can lose, duplicate, or reorder messages, and TCP acknowledgments cover transport delivery only. Collection persistence is confirmed locally after a successful SQLite commit.
+
 ## 0.3.0
 
 - Added a local FastAPI backend for health, statistics, event queries, retrieval, digest verification, and parser metadata. Swagger UI 5.36.0, its licenses and notices, and the OpenAPI document are available offline from the installed package.
