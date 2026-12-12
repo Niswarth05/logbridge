@@ -20,7 +20,13 @@ from logbridge.collection_monitor import CollectionSession, CollectorStats
 from logbridge.collector_storage import open_udp_database, save_udp_event
 from logbridge.event import Event
 from logbridge.parsers import ParseError
-from logbridge.parsers.registry import PARSERS, record_parser
+from logbridge.parsers.registry import (
+    PARSERS,
+    ParserRegistry,
+    UnrecognizedFormat,
+    record_parser,
+)
+from logbridge.unknown_storage import RetentionPolicy, UnknownStore
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 1514
@@ -55,6 +61,7 @@ class _CollectorConfig:
     parser_name: str
     max_message_bytes: int
     queue_capacity: int
+    retention: RetentionPolicy | None
 
 
 class _Inbox:
@@ -186,6 +193,7 @@ def _process_messages(
     session: CollectionSession,
     stats: CollectorStats,
     transport: str,
+    unknowns: UnknownStore | None,
 ) -> None:
     finished = ThreadEvent()
     receive_error: Exception | None = None
@@ -220,6 +228,16 @@ def _process_messages(
                     else "parser_rejected"
                 )
                 inbox.reject(code, already_counted=True)
+                if isinstance(error, UnrecognizedFormat) and unknowns is not None:
+                    unknowns.retain(
+                        message.payload,
+                        received_at=message.received_at,
+                        source_type="collector",
+                        sender_ip=message.sender_ip,
+                        sender_port=message.sender_port,
+                        transport=transport,
+                        session_id=session.session_id,
+                    )
                 continue
             save_event(
                 database,
@@ -268,13 +286,16 @@ def _run_collection(
     receive: _Receive,
     open_database: Callable[[Path], AbstractContextManager[sqlite3.Connection]],
     save_event: _SaveEvent,
+    registry: ParserRegistry,
     backlog: int = 0,
 ) -> CollectorStats:
     address = ip_address(config.host)
     if type(config.port) is not int or not 0 <= config.port <= 65535:
         raise ValueError("port must be between 0 and 65535")
-    if config.parser_name != "auto" and config.parser_name not in PARSERS:
+    if config.parser_name != "auto" and config.parser_name not in registry:
         raise ValueError("select a registered parser or auto")
+    if config.retention is not None and config.parser_name != "auto":
+        raise ValueError("unknown retention requires automatic parser selection")
     if (
         type(config.max_message_bytes) is not int
         or not 1 <= config.max_message_bytes <= 65535
@@ -283,7 +304,7 @@ def _run_collection(
     if type(config.queue_capacity) is not int or config.queue_capacity < 1:
         raise ValueError("queue capacity must be a positive integer")
 
-    parse_record = record_parser(config.parser_name)
+    parse_record = record_parser(config.parser_name, registry)
     stats = CollectorStats()
     inbox = _Inbox(config.queue_capacity, stats)
     family = socket.AF_INET6 if address.version == 6 else socket.AF_INET
@@ -292,6 +313,11 @@ def _run_collection(
         with open_database(database) as connection:
             session = None
             try:
+                unknowns = (
+                    UnknownStore(connection, config.retention)
+                    if config.retention is not None
+                    else None
+                )
                 with socket.socket(family, socket_type) as listener:
                     if family == socket.AF_INET6:
                         listener.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
@@ -317,6 +343,7 @@ def _run_collection(
                         session,
                         stats,
                         transport,
+                        unknowns,
                     )
                 inbox.flush(session, finished=True)
             except BaseException as error:
@@ -358,6 +385,8 @@ def collect_udp(
     host: str = DEFAULT_HOST,
     port: int = DEFAULT_PORT,
     parser_name: str = "auto",
+    registry: ParserRegistry = PARSERS,
+    retention: RetentionPolicy | None = None,
     max_message_bytes: int = DEFAULT_MAX_MESSAGE_BYTES,
     queue_capacity: int = DEFAULT_QUEUE_CAPACITY,
     on_ready: Callable[[str, int], None] | None = None,
@@ -368,7 +397,7 @@ def collect_udp(
     queue, and a database error stops receiving and reports uncommitted work.
     """
     config = _CollectorConfig(
-        host, port, parser_name, max_message_bytes, queue_capacity
+        host, port, parser_name, max_message_bytes, queue_capacity, retention
     )
     return _run_collection(
         database,
@@ -379,4 +408,5 @@ def collect_udp(
         receive=partial(_receive_udp, max_message_bytes=max_message_bytes),
         open_database=open_udp_database,
         save_event=save_udp_event,
+        registry=registry,
     )

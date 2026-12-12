@@ -1,0 +1,53 @@
+{
+  "description": "Synthetic Stage 4A benchmark. Expected decisions are labeled in zero-based input order.",
+  "cases": {
+    "A": {
+      "records": [
+        "SRC=192.0.2.1 DST=2001:db8::2 peer=192.0.2.3",
+        "SRC=2001:db8::1 DST=192.0.2.2 peer=2001:db8::3",
+        "SRC=192.0.2.1 DST=2001:db8::2 peer=192.0.2.3"
+      ],
+      "expected": [
+        {"key": "SRC", "target": "source_ip"},
+        {"key": "DST", "target": "destination_ip"},
+        {"key": "peer", "reason": "ambiguous_role"}
+      ]
+    },
+    "B": {
+      "records": ["192.0.2.1|2001:db8::2", "2001:db8::1|192.0.2.2"],
+      "expected": [{"reason": "unlabeled_position"}, {"reason": "unlabeled_position"}]
+    },
+    "C": {
+      "records": ["SRC=bad DST=192.0.2.2", "SRC=unknown DST=2001:db8::2"],
+      "expected": [
+        {"key": "SRC", "reason": "incompatible_type"},
+        {"key": "DST", "target": "destination_ip"}
+      ]
+    },
+    "D": {
+      "records": [
+        "SRC=192.0.2.1 source_ip=192.0.2.2",
+        "SRC=2001:db8::1 source_ip=2001:db8::2"
+      ],
+      "expected": [
+        {"key": "SRC", "reason": "target_collision", "contested_target": "source_ip"},
+        {"key": "source_ip", "reason": "target_collision", "contested_target": "source_ip"}
+      ]
+    },
+    "E": {
+      "records": ["SRC_DST=192.0.2.1", "SRC_DST=2001:db8::1"],
+      "expected": [{"key": "SRC_DST", "reason": "conflicting_label"}]
+    },
+    "F": {
+      "records": ["SRC=192.0.2.1\n", "SRC=192.0.2.1\r\n"],
+      "expected": [{"key": "SRC", "reason": "insufficient_evidence"}]
+    }
+  },
+  "structural_rejections": {
+    "conflicting_layouts": ["SRC=192.0.2.1", "DST=2001:db8::1"],
+    "ambiguous_layout": [
+      "SRC=192.0.2.1 SRC=192.0.2.2",
+      "SRC=2001:db8::1 SRC=2001:db8::2"
+    ]
+  }
+}

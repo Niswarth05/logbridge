@@ -22,6 +22,10 @@ class Parser(ABC, Generic[_Extracted]):
     def detect(self, raw_log: str) -> bool:
         """Recognize a record by its structure independently of other records."""
 
+    def recognizes_incomplete(self, raw_log: str) -> bool:
+        """Exclude a known partial layout from discovery after all detectors miss."""
+        return False
+
     @abstractmethod
     def extract(self, raw_log: str) -> _Extracted:
         """Extract source data, raising ParseError for unusable records."""

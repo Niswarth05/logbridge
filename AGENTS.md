@@ -8,19 +8,28 @@ LogBridge is an offline-first, vendor-agnostic Universal Log Pre-processing Fram
 
 - `src/logbridge/event.py` defines the source-independent event model and its JSON representation.
 - `src/logbridge/parsers/` defines the parser interface and the UFW, OpenSSH, and Nginx implementations. `src/logbridge/normalization.py` handles shared field conversions independently of field extraction.
+- `src/logbridge/parsers/definition.py` validates bounded, versioned JSON definitions. `src/logbridge/parsers/declarative.py` executes explicit mappings and retains unresolved source evidence. `src/logbridge/parsers/registry.py` loads approved definitions into CLI parser registries without changing the built-ins used by browser import.
 - `src/logbridge/cli.py` handles argument parsing, streams input files, and owns signal handling and diagnostics for the standalone collector.
 - `src/logbridge/collector.py` receives UDP datagrams and provides a bounded queue and single parser and database writer shared by the live transports.
 - `src/logbridge/tcp_collector.py` manages concurrent TCP clients, idle timeouts, and queue backpressure. `src/logbridge/tcp_framing.py` extracts complete payloads from a byte stream before parsing.
 - `src/logbridge/collector_storage.py` commits the original message bytes and the receiver's observations with the digested event. Keep sender metadata separate from claimed log fields and from browser import provenance.
 - `src/logbridge/collection_monitor.py` records session lifecycle and aggregated diagnostic codes. Link session IDs to events in the same transaction as transport provenance. `src/logbridge/collection_queries.py` derives stale sessions from saved heartbeats and groups accepted messages by observed IP and transport. Labels remain separate from evidence. `src/logbridge/collection_api.py` exposes these views to the dashboard.
 - `src/logbridge/storage.py` stores serialized events and SHA-256 digests and handles read-only lookups.
+- `src/logbridge/records.py` validates single text records for declarative parsing and discovery. The auto registry signals eligible zero matches with `UnrecognizedFormat`. Keep ambiguous matches, known partial layouts, parser failures and transport errors outside discovery. Never decide eligibility from diagnostic text.
+- `src/logbridge/fingerprint.py` hashes versioned structure without assigning field meanings. Change the fingerprint version when rules change. `src/logbridge/unknown_storage.py` stores original bytes and provenance separately from events, atomically updating group counts, sample limits and eviction accounting. Only opted-in file and collector writers use it. Keep browser imports independent. See [discovery storage](docs/unknown-records.md).
+- `src/logbridge/unknown_analysis.py` uses the v1 token stream and a read-only group snapshot. Count evidence by distinct record body. Keep observations separate from semantic mappings and parser definitions. Preserve fingerprint compatibility when sharing tokenizer code.
+- `src/logbridge/mapping_evidence.py` aggregates validation counts over distinct aligned values during opt-in analysis. Share validators with the parsers through `normalization.py`. Preserve the default Stage 3 output and fingerprint version.
+- `src/logbridge/candidate_mapping.py` consumes only analyzer reports. Keep `suggest_mappings` pure, require complete evidence, and resolve collisions across all eligible fields before returning suggestions. Never forward literals, source records, provenance or free-form warnings. Document the [mapping contract](docs/candidate-mapping.md) and label independent synthetic cases before evaluating changes. Keep the Stage 4A benchmark intact.
+- `src/logbridge/mapping_validation.py` checks explicit draft roles with the same value checks as automatic suggestions. Require the complete source list and the current sample revision in `unknown_api.py`. Keep draft state inside `dashboard/mapping-editor.js`, guard navigation and abort obsolete validations. Never persist drafts or trust evidence supplied by the browser.
+- `src/logbridge/parser_generation.py` builds confirmed schema v1 drafts using the in-memory CLI validator. `parser_testing.py` checks retained samples and bounded controls with the real engine. Revalidate mappings, revision and definition digest before previews. Keep `dashboard/parser-draft.js` transient and never register or persist a generated parser. See [draft generation](docs/parser-generation.md).
 - `src/logbridge/search.py` provides reusable read-only filters, ordering, pagination, and counts.
 - `src/logbridge/api.py` serves the optional loopback API and dashboard.
+- `src/logbridge/unknown_queries.py` projects discovery snapshots for `unknown_api.py` and Parser Studio. Cache only bounded summaries keyed by retained sample revision. Restrict raw text to deliberate sample and single-event preview requests. Keep provenance behind the samples request. Never forward stable literals in discovery summaries. Check revision changes before showing new evidence. Keep structural and semantic decisions in Python and render untrusted text through safe DOM APIs.
 - `src/logbridge/import_api.py` enforces same-origin and CSRF checks on import mutations and bounds the upload stream. `src/logbridge/imports.py` shares parser selection with the CLI, caches expiring previews in memory, and commits event payloads, digests, and import provenance in one SQLite transaction. Read provenance from the import tables independently of the saved event JSON.
 - `src/logbridge/dashboard/` contains local CSS and JavaScript assets. Render stored log content as text and keep dashboard requests same-origin.
 - `src/logbridge/swagger_ui/` packages the pinned Swagger UI distribution files and their license notices. Serve the OpenAPI document and UI assets from the same origin and keep the remote validator disabled.
 - `src/logbridge/__main__.py` delegates `python -m logbridge` to the same entry point as the installed `logbridge` command.
-- `datasets/samples/` contains synthetic UFW, OpenSSH, and Nginx records for examples and tests.
+- `datasets/samples/` contains synthetic UFW, OpenSSH, Nginx, declarative and unknown-format records for examples and tests.
 - `tests/` covers behavior through public entry points using pytest.
 - `pyproject.toml` is the source of truth for package metadata, dependencies, and pytest and Ruff settings.
 
@@ -34,6 +43,7 @@ As the framework grows, keep source ingestion, parser selection and execution, n
 - Represent missing fields explicitly or omit them according to the schema. Never fabricate values. Document any derivation and preserve its provenance.
 - Add automated tests for each core feature. Cover malformed input and missing fields when adding log processing. Use synthetic fixtures and keep sensitive logs, captures, and credentials out of Git.
 - Run `make test` and `make lint` before submitting changes. Use `make install` to set up the development environment.
+- After each successfully verified implementation stage, review the intended files and create a descriptive local commit in the existing `.git-local` repository. Leave tagging and pushing to explicit requests.
 
 ## Long-term objectives
 

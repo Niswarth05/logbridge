@@ -20,6 +20,7 @@ from urllib.parse import quote
 import pytest
 
 from logbridge.cli import main
+from logbridge.unknown_storage import inspect_unknown
 
 if TYPE_CHECKING:
     from fastapi.testclient import TestClient
@@ -122,6 +123,33 @@ def test_preview_has_no_database_side_effects(tmp_path: Path) -> None:
         assert response.status_code == 200, response.text
         assert (response.json()["successful"], response.json()["rejected"]) == (4, 1)
     assert not missing.exists()
+
+
+def test_import_rejections_leave_cli_discovery_unchanged(
+    client: TestClient, database: Path
+) -> None:
+    source = SAMPLES / "mixed.log"
+    assert (
+        main(
+            [
+                "parse",
+                str(source),
+                "--parser",
+                "auto",
+                "--retain-unknown",
+                "--db",
+                str(database),
+            ]
+        )
+        == 1
+    )
+    before = inspect_unknown(database)
+    assert before["retention"]["observations"] == 1
+    preview = _preview(client, source.read_bytes()).json()
+    assert preview["rejected"] == 1
+    assert _commit(client, preview["import_id"]).json()["committed"] == 4
+    assert inspect_unknown(database) == before
+    assert client.get(f"{API}/events").json()["total"] == 8
 
 
 def test_mixed_batch_saves_exact_preview_and_provenance(

@@ -32,6 +32,7 @@ from logbridge.parsers.registry import PARSERS
 from logbridge.search import EventQuery, search_page
 from logbridge.statistics import event_statistics
 from logbridge.storage import load_event, verify_event
+from logbridge.unknown_api import unknown_routes
 
 _LOCAL_HOST = re.compile(r"(?:localhost|127\.0\.0\.1)(?::[0-9]{1,5})?", re.I | re.ASCII)
 _EVENT_ID = Annotated[str, PathParameter(min_length=1, max_length=128)]
@@ -156,12 +157,20 @@ def create_app(
     ) -> Response:
         hosts = request.headers.getlist("host")
         if len(hosts) != 1 or not _LOCAL_HOST.fullmatch(hosts[0]):
-            return _error(400, "invalid_host", "Only local hosts are allowed.")
-        # Keep server exception logs free of traceback details and request data.
-        try:
-            return await call_next(request)
-        except Exception:
-            return _error(500, "internal_error", "Unable to complete the request.")
+            response = _error(400, "invalid_host", "Only local hosts are allowed.")
+        else:
+            # Keep server exception logs free of traceback details and request data.
+            try:
+                response = await call_next(request)
+            except Exception:
+                response = _error(
+                    500, "internal_error", "Unable to complete the request."
+                )
+        if request.scope["path"].startswith("/api/v1/unknown/"):
+            response.headers["Cache-Control"] = "no-store"
+            response.headers["X-Content-Type-Options"] = "nosniff"
+            response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
+        return response
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(
@@ -270,4 +279,5 @@ def create_app(
 
     app.include_router(import_routes(service, limit, mutation_token))
     app.include_router(collection_routes(database, mutation_token))
+    app.include_router(unknown_routes(database, mutation_token, limit))
     return app

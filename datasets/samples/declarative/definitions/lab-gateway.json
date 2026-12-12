@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "parser_id": "lab-gateway",
+  "version": "1.0.0",
+  "name": "Synthetic lab gateway",
+  "description": "Example of a synthetic key-value gateway record with an unspecified peer role.",
+  "detect": {"prefix": "SYN-GATEWAY ", "contains": ["http="]},
+  "extract": {"kind": "key_value", "separator": " ", "assignment": "="},
+  "event": {"category": "network", "event_type": "http_activity", "source_type": "synthetic_gateway"},
+  "mappings": [
+    {"source": "http", "target": "http_status", "type": "integer", "required": true},
+    {"source": "bytes", "target": "response_body_bytes", "type": "integer"},
+    {"source": "path", "target": "request_target", "type": "string"}
+  ]
+}

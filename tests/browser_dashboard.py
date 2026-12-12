@@ -28,6 +28,9 @@ from selenium.webdriver.support import expected_conditions
 from selenium.webdriver.support.select import Select
 from selenium.webdriver.support.ui import WebDriverWait
 
+from browser_generation import check_generation
+from browser_studio import check_studio
+
 ROOT = Path(__file__).resolve().parents[1]
 SAMPLES = ROOT / "datasets" / "samples"
 MARKUP = '<img src="broken" onerror="window.logbridgeMarker=1">'
@@ -680,6 +683,22 @@ def main() -> None:
                         "Event database unavailable."
                         in browser.find_element(By.TAG_NAME, "main").text
                     )
+                )
+            studio = temp / "studio.sqlite3"
+            studio.touch()
+            with server(options.cli.absolute(), studio) as origin:
+                check_studio(
+                    driver, origin, options.cli.absolute(), studio, options.screenshots
+                )
+            generation = temp / "generation.sqlite3"
+            generation.touch()
+            with server(options.cli.absolute(), generation) as origin:
+                check_generation(
+                    driver,
+                    origin,
+                    options.cli.absolute(),
+                    generation,
+                    options.screenshots,
                 )
             check_only_loopback_requests(driver)
     print(

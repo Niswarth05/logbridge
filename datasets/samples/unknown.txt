@@ -1,0 +1,4 @@
+SYN-OBS stamp=2026-10-25T14:31:00Z peer=192.0.2.14 bytes=128 note="synthetic alpha"
+SYN-OBS stamp=2026-11-05T01:02:03.500+05:30 peer=2001:db8::42 bytes=512 note="synthetic beta"
+SYN-OBS|2026-11-05T02:05:10Z|203.0.113.42|2048|synthetic
+SYN-OBS stamp=2026-11-05T02:06:20Z relay=203.0.113.42 bytes=512 note="synthetic gamma"

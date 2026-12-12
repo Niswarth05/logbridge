@@ -22,6 +22,7 @@ _ATTEMPT = re.compile(
     r"(?P<invalid_user>invalid user )?(?P<username>\S+) from (?P<address>\S+) "
     r"port (?P<port>\S+) ssh2(?:: (?P<key_description>\S.*))?"
 )
+_ATTEMPT_START = re.compile(r"(?:Accepted|Failed) (?:password|publickey)(?: |$)")
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,6 +45,16 @@ class SshParser(Parser[SshRecord]):
 
     parser_id = "ssh"
     version = "0.1.1"
+
+    def recognizes_incomplete(self, raw_log: str) -> bool:
+        """Recognize an authentication attempt even if its tail is incomplete."""
+        timestamp, _, remainder = split_syslog_timestamp(raw_log.rstrip("\r\n"))
+        tagged = _TAGGED_MESSAGE.fullmatch(remainder)
+        return (
+            tagged is not None
+            and (tagged["hostname"] is None or timestamp is not None)
+            and _ATTEMPT_START.match(tagged["message"]) is not None
+        )
 
     def detect(self, raw_log: str) -> bool:
         """Recognize a supported OpenSSH program tag and authentication attempt."""

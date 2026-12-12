@@ -1,0 +1,309 @@
+import { editMappings } from "./mapping-editor.js";
+import { button, sectionHeader, table, types } from "./studio-ui.js";
+import { api, node, pageHeading, stateNote } from "./ui.js";
+
+const endpoint = "/unknown/groups";
+const sections = ["Overview", "Samples", "Structure", "Suggested mappings"];
+const evidenceNames = {
+  valid_ip: "Valid IP addresses", valid_port: "Valid ports", valid_http_status: "Valid HTTP codes",
+  recognized_protocol: "Recognized protocols", recognized_action: "Recognized actions",
+  recognized_authentication: "Recognized outcomes", explicit_utc: "Explicit UTC",
+  explicit_offset: "Explicit offsets", unknown_local_offset: "Unknown local offsets",
+  without_timezone: "Missing time zones", missing_year: "Missing years", invalid_timestamp: "Invalid timestamps",
+};
+const format = (value) => value === "key_value" ? "Key-value" : value === "delimited" ? "Delimited" : "Undetermined";
+const number = (value) => value.toLocaleString();
+const shortId = (id) => id.slice(0, 13) + "…" + id.slice(-5);
+const separator = (value) => ({ " ": "Space", "\t": "Tab", "|": "Pipe (|)", ",": "Comma (,)", ";": "Semicolon (;)" })[value] ?? "None";
+const labels = {
+  inferred: ["Inferred", "success"],
+  ambiguous_layout: ["Ambiguous layout", "warning"],
+  conflicting_layouts: ["Conflicting layouts", "danger"],
+  insufficient_evidence: ["Insufficient evidence", ""],
+  suggested: ["Suggested", "success"],
+  unresolved: ["Unresolved", "warning"],
+  conflicting: ["Conflicting", "danger"],
+};
+
+function badge(status) {
+  const [label, tone] = labels[status];
+  return node("span", "badge badge-" + tone, label);
+}
+
+function time(value) {
+  const display = node("time", "studio-time");
+  display.dateTime = value;
+  display.title = value;
+  display.append(node("span", "", value.slice(0, 10)), node("span", "mono", value.slice(11, 19) + " UTC"));
+  return display;
+}
+
+function pager(page, move) {
+  const footer = node("div", "pagination");
+  const { offset, total, limit } = page;
+  const controls = node("div", "pagination-buttons");
+  const previous = button("Previous", () => move(Math.max(0, offset - limit)));
+  const next = button("Next", () => move(offset + limit));
+  previous.disabled = !offset;
+  next.disabled = offset + limit >= total;
+  controls.append(previous, next);
+  const range = offset >= total ? "No results" : (offset + 1) + "–" + Math.min(total, offset + limit);
+  footer.append(node("span", "", range + " of " + number(total)), controls);
+  return footer;
+}
+
+function errorNote(error) {
+  const message = {
+    404: "This group is no longer retained. Return to all groups to see the latest records.",
+    409: "Retained samples changed during inspection. Refresh the group before continuing.",
+    503: "The database is unavailable. Check the server database and refresh.",
+  }[error.status] || "Could not load discovery data. Check the local server and refresh.";
+  return stateNote(message, "error");
+}
+
+function groupList(page, params) {
+  const summary = node("div", "metrics-grid studio-metrics");
+  const stats = page.retention;
+  for (const [label, count] of [
+    ["Unknown groups", page.group_count], ["Retained samples", stats.retained_samples],
+    ["Total observations", stats.observations], ["Evicted samples", stats.evicted_samples],
+  ]) {
+    const metric = node("div", "metric");
+    metric.append(node("span", "metric-label", label), node("strong", "metric-value mono", number(count)));
+    summary.append(metric);
+  }
+  const panel = node("section", "panel");
+  const head = node("header", "panel-heading studio-toolbar");
+  const title = node("div");
+  title.append(node("h2", "panel-title", "Unknown formats"),
+    node("p", "panel-description", "Most recent first · " + number(stats.evicted_groups) + " groups evicted"));
+  const form = node("form", "studio-search");
+  form.setAttribute("role", "search");
+  const input = node("input");
+  input.type = "search";
+  input.maxLength = 80;
+  input.pattern = "[a-zA-Z0-9\\-]*";
+  input.placeholder = "Search by group ID";
+  input.setAttribute("aria-label", "Search by group ID");
+  input.title = "Use all or part of a group ID, with letters, digits and hyphens.";
+  input.value = params.get("q") || "";
+  input.autocomplete = "off";
+  const submit = node("button", "button", "Search");
+  submit.type = "submit";
+  form.append(input, submit);
+  const setPage = (offset, query = input.value) => {
+    const search = new URLSearchParams();
+    if (query) search.set("q", query);
+    if (offset) search.set("offset", offset);
+    location.hash = search.size ? "#studio?" + search : "#studio";
+  };
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    setPage(0);
+  });
+  if (input.value || page.offset) form.append(button("Reset", () => setPage(0, "")));
+  head.append(title, form);
+  panel.append(head);
+  if (!page.groups.length) {
+    panel.append(stateNote(page.group_count
+      ? "No groups on this page. Reset the search or try a shorter group ID."
+      : "No unknown groups yet. Use --parser auto --retain-unknown with --db when parsing or collecting unfamiliar records."));
+  } else {
+    const rows = page.groups.map((group) => {
+      const id = node("a", "event-link mono", shortId(group.group_id));
+      const target = new URLSearchParams(params);
+      target.set("group", group.group_id);
+      id.href = "#studio?" + target;
+      id.title = group.group_id;
+      id.setAttribute("aria-label", "Inspect group " + group.group_id);
+      const layout = node("div");
+      layout.append(node("strong", "", format(group.layout)));
+      if (group.key_preview.length) {
+        layout.append(node("small", "studio-keys mono", group.key_preview.join(" · ") +
+          (group.field_count > group.key_preview.length ? " …" : "")));
+      }
+      return [id, layout, number(group.occurrences), number(group.retained_samples),
+        time(group.first_seen), time(group.last_seen), badge(group.analysis_status)];
+    });
+    panel.append(table("Unknown formats", ["Group ID", "Format", "Occurrences", "Retained", "First seen", "Last seen", "Analysis"], rows));
+  }
+  if (page.total || page.offset) panel.append(pager(page, (offset) => setPage(offset, params.get("q"))));
+  return [summary, panel];
+}
+
+function details(items) {
+  const list = node("dl", "studio-details");
+  for (const [key, value] of items) {
+    const entry = node("div");
+    entry.append(node("dt", "", key));
+    const content = node("dd");
+    content.append(value);
+    entry.append(content);
+    list.append(entry);
+  }
+  return list;
+}
+
+function overview(group) {
+  const head = sectionHeader("Group overview", "Observations include records that retention has since removed.");
+  head.append(badge(group.analysis_status));
+  const grid = details([
+    ["Format", format(group.layout)], ["Delimiter", separator(group.delimiter)],
+    ["Aligned fields", group.field_count], ["Occurrences", number(group.occurrences)],
+    ["Retained samples", group.retained_samples], ["Distinct bodies", group.distinct_samples],
+    ["Duplicate samples", group.duplicate_samples], ["Fingerprint version", "v" + group.fingerprint_version],
+    ["First seen", time(group.first_seen)], ["Last seen", time(group.last_seen)],
+  ]);
+  const identity = node("div", "studio-identity");
+  identity.append(node("span", "", "Full group ID"), node("code", "", group.group_id));
+  return [head, grid, identity, ...group.warnings.map((message) => stateNote(message))];
+}
+
+function structure(report) {
+  const header = sectionHeader("Structural evidence",
+    report.distinct_samples + " distinct bodies · " + report.duplicate_samples + " duplicates · " +
+    report.layout_support + " supporting the layout");
+  header.append(badge(report.status));
+  const contents = [header, details([
+    ["Format", format(report.layout)], ["Delimiter", separator(report.delimiter)],
+    ["Assignment", report.assignment || "None"], ["Positions", report.fields.length],
+  ])];
+  for (const message of report.warnings) contents.push(stateNote(message));
+  if (report.fields.length) contents.push(table("Structural evidence",
+    ["Position", "Original field", "Observed types", "Support", "Distinct values", "Variation"],
+    report.fields.map((field) => [
+      String(field.position), node("code", "", field.key ?? "Unlabeled"), types(field.types),
+      field.support + " / " + report.distinct_samples, String(field.distinct_values),
+      field.stable === undefined ? "Undetermined" : field.stable ? "Stable" : "Varies",
+    ])));
+  return contents;
+}
+
+function decision(item) {
+  if (item.target) return "suggested";
+  if (["target_collision", "conflicting_label", "conflicting_layouts"].includes(item.reason)) return "conflicting";
+  if (item.reason === "insufficient_evidence") return item.reason;
+  return "unresolved";
+}
+
+function mappings(report, edit) {
+  const contents = [sectionHeader("Suggested mappings", report.suggested.length + " suggested · " +
+    report.unresolved.length + " withheld · Based on " + report.distinct_samples + " distinct bodies")];
+  for (const warning of report.warnings) contents.push(stateNote(warning.replaceAll("_", " ")));
+  const fields = [...report.suggested, ...report.unresolved].sort((a, b) => a.position - b.position);
+  if (fields.length && report.analysis_status === "inferred") {
+    contents[0].append(button("Edit mappings", () => edit(fields), true));
+  }
+  if (!fields.length) contents.push(stateNote("No aligned fields to review. Check Structure for analysis warnings."));
+  else contents.push(table("Suggested mappings",
+    ["Original field", "Observed type", "Target", "Support", "Decision", "Explanation"],
+    fields.map((item) => {
+      const explanation = node("div", "", item.rationale);
+      const evidence = [];
+      for (const [name, count] of Object.entries(item.evidence || {})) {
+        if (name === "normalized_timestamp_eligible") evidence.push(count ? "UTC eligible" : "UTC unavailable");
+        else if (count || Object.keys(item.evidence).length === 1) evidence.push(evidenceNames[name] + " · " + count);
+      }
+      if (evidence.length) explanation.append(node("small", "studio-evidence", evidence.join(" / ")));
+      const target = item.target || item.contested_target;
+      return [node("code", "", item.key ?? "Position " + item.position), types(item.types),
+        target ? node("code", "", target) : "—", item.support + " / " + report.distinct_samples,
+        badge(decision(item)), explanation];
+    })));
+  return contents;
+}
+
+function samples(page, hide, move) {
+  const header = sectionHeader("Retained samples", "Original text and provenance · Newest first");
+  header.append(button("Hide samples", hide));
+  const rows = page.samples.map((sample) => {
+    const row = node("article", "studio-sample");
+    const source = sample.source_type === "file"
+      ? (sample.filename || "File") + " · Line " + sample.line_number
+      : (sample.transport || "Collector").toUpperCase() + " · Observed peer " + (sample.sender_ip || "unknown") + " · Port " + (sample.sender_port ?? "unknown");
+    const meta = node("header");
+    meta.append(node("strong", "", source), time(sample.received_at));
+    const raw = node("pre", "code-block", sample.raw_record);
+    raw.tabIndex = 0;
+    row.append(meta, raw, node("p", "studio-digest mono", "SHA-256  " + sample.sha256));
+    return row;
+  });
+  return [header, ...rows, pager(page, move)];
+}
+
+function inspect(container, group, signal) {
+  const nav = node("nav", "studio-nav");
+  nav.setAttribute("aria-label", "Group inspection");
+  const body = node("section", "panel studio-inspection");
+  const base = endpoint + "/" + encodeURIComponent(group.group_id);
+  let request;
+  async function show(name, offset = null, leaving = false) {
+    if (!leaving && !container.dispatchEvent(new Event("beforeviewchange", { cancelable: true }))) return;
+    request?.abort();
+    const controller = new AbortController();
+    request = controller;
+    for (const tab of nav.children) tab.setAttribute("aria-pressed", String(tab.textContent === name));
+    body.replaceChildren();
+    if (name === "Overview") return body.append(...overview(group));
+    if (name === "Samples" && offset === null) {
+      const prompt = node("div", "studio-prompt");
+      prompt.append(node("h2", "panel-title", "Raw samples are hidden"),
+        node("p", "", "These " + group.retained_samples + " retained samples may contain sensitive data. Reveal them only when needed."),
+        button("Reveal samples", () => show("Samples", 0), true));
+      body.append(prompt);
+      prompt.querySelector("button").focus();
+      return;
+    }
+    body.append(stateNote("Loading " + name.toLowerCase() + "…"));
+    const suffix = { Samples: "samples", Structure: "analysis", "Suggested mappings": "suggestions" }[name];
+    const query = new URLSearchParams({ revision: group.revision });
+    if (offset !== null) query.set("offset", offset);
+    try {
+      const result = await api(base + "/" + suffix + "?" + query, { signal: controller.signal });
+      if (controller.signal.aborted) return;
+      const content = name === "Samples"
+        ? samples(result, () => show("Samples"), (next) => show("Samples", next))
+        : name === "Structure" ? structure(result) : mappings(result, (fields) => {
+          editMappings(container, body, result, fields, base, controller.signal, () => show(name));
+        });
+      body.replaceChildren(...content);
+      if (name === "Samples") body.querySelector("button")?.focus();
+    } catch (error) {
+      if (!controller.signal.aborted) body.replaceChildren(errorNote(error));
+    }
+  }
+  for (const name of sections) nav.append(button(name, () => show(name)));
+  container.append(nav, body);
+  signal.addEventListener("abort", () => request?.abort(), { once: true });
+  window.addEventListener("pagehide", () => show("Overview", null, true), { signal });
+  show("Overview");
+}
+
+export async function renderStudio(container, params, signal) {
+  const groupId = params.get("group");
+  const filters = new URLSearchParams();
+  const query = params.get("q");
+  const offset = params.get("offset");
+  if (query && /^[a-zA-Z0-9-]{1,80}$/.test(query)) filters.set("q", query);
+  if (offset && /^\d{1,4}$/.test(offset)) filters.set("offset", offset);
+  if (groupId) {
+    const back = node("a", "studio-back", "← All groups");
+    back.href = filters.size ? "#studio?" + filters : "#studio";
+    container.append(back);
+  }
+  const heading = pageHeading(groupId ? "Group " + shortId(groupId) : "Parser Studio");
+  heading.classList.add("studio-view");
+  if (!groupId) heading.append(node("p", "page-description", "Explore unfamiliar log formats and review field mappings."));
+  container.append(heading);
+  const pending = stateNote(groupId ? "Loading group…" : "Loading unknown groups…");
+  container.append(pending);
+  try {
+    const result = await api(endpoint + (groupId ? "/" + encodeURIComponent(groupId) : "?" + filters), { signal });
+    if (signal.aborted) return;
+    if (groupId) inspect(container, result, signal);
+    else container.append(...groupList(result, filters));
+    pending.remove();
+  } catch (error) {
+    if (!signal.aborted) container.replaceChild(errorNote(error), pending);
+  }
+}

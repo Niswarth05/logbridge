@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "parser_id": "lab-firewall",
+  "version": "1.0.0",
+  "name": "Synthetic lab firewall",
+  "description": "Example of a labeled synthetic delimited firewall record.",
+  "detect": {"prefix": "SYN-FW|"},
+  "extract": {
+    "kind": "delimited",
+    "delimiter": "|",
+    "fields": ["marker", "time", "verdict", "client", "server", "port", "rule"]
+  },
+  "event": {"category": "network", "event_type": "firewall", "source_type": "synthetic_firewall"},
+  "mappings": [
+    {"source": "time", "target": "timestamp", "type": "timestamp"},
+    {
+      "source": "verdict",
+      "target": "action",
+      "type": "enum",
+      "required": true,
+      "values": {"DENY": "block", "PERMIT": "allow"},
+      "allowed": ["block", "allow"]
+    },
+    {"source": "client", "target": "source_ip", "type": "ipv4", "required": true},
+    {"source": "server", "target": "destination_ip", "type": "ipv6"},
+    {"source": "port", "target": "destination_port", "type": "port"}
+  ]
+}

@@ -2,10 +2,11 @@ import { eventTable, renderExplorer } from "./events.js";
 import { renderImport } from "./imports.js";
 import { renderInspector, renderIntegrity, renderParsers } from "./investigate.js";
 import { renderSources } from "./sources.js";
+import { renderStudio } from "./studio.js";
 import { api, node, pageHeading, stateNote, unknown } from "./ui.js";
 
 const pages = {
-  overview: "Overview", events: "Events", sources: "Sources", import: "Import", parsers: "Parsers", integrity: "Integrity",
+  overview: "Overview", events: "Events", sources: "Sources", import: "Import", parsers: "Parsers", studio: "Parser Studio", integrity: "Integrity",
 };
 const shell = document.querySelector("#shell");
 const sidebar = document.querySelector("#sidebar");
@@ -237,6 +238,10 @@ function updateView(refresh = false) {
   const eventId = hasInspector ? params.get("event") : null;
   if (hasInspector) params.delete("event");
   const key = page + "?" + params.toString();
+  if ((key !== pageKey || refresh) && !main.dispatchEvent(new Event("beforeviewchange", { cancelable: true }))) {
+    if (key !== pageKey) history.replaceState(null, "", "#" + pageKey);
+    return Promise.resolve();
+  }
   const refreshing = [];
 
   document.title = pages[page] + " | LogBridge";
@@ -259,6 +264,7 @@ function updateView(refresh = false) {
       sources: () => renderSources(main, controller.signal),
       import: () => renderImport(main, controller.signal),
       parsers: () => renderParsers(main, controller.signal),
+      studio: () => renderStudio(main, params, controller.signal),
       integrity: () => renderIntegrity(main, params, actions, controller.signal),
     };
     refreshing.push(render[page]().catch((error) => {

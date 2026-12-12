@@ -6,6 +6,8 @@ Version 0.3.0 adds an investigation dashboard, a local HTTP API with offline Swa
 
 Version 0.4.0 adds live UDP and TCP Syslog collection, collector sessions, observed-source monitoring, and transport provenance. [Changelog](CHANGELOG.md)
 
+Version 0.5.0.dev0 adds execution of locally approved declarative parser definitions, opt-in [unknown record retention](#retain-and-inspect-unknown-records), [offline structural analysis](#analyze-an-unknown-group), [candidate field mappings](#review-candidate-field-mappings) and an interactive [Parser Studio](#explore-unknown-groups-in-parser-studio) with in-memory mapping drafts and [declarative parser generation](#generate-and-test-a-parser).
+
 ## Getting started
 
 Use Python 3.11 or newer, Git, and GNU Make. On Kali Linux, install the `python3-venv` package if virtual environment support is missing. In VS Code, select `.venv/bin/python` as the Python interpreter after installation.
@@ -76,6 +78,115 @@ python -m logbridge parse datasets/samples/mixed.log --parser auto
 Auto mode checks the structure of each line independently and passes the original record to the sole matching parser. An unrecognized or ambiguous format, or a failure from the selected parser, produces a line-numbered diagnostic on stderr. Ambiguous diagnostics list the matching parser names. Processing continues with the next record, and stdout contains only JSON Lines events in input order.
 
 The synthetic mixed sample emits UFW, SSH, Nginx, and UFW events, reports an unrecognized format on line 2, and exits with status `1`. Choose `--parser auto` to detect formats or select a specific parser for the whole file.
+
+## Use custom parser definitions
+
+Review definitions and test representative records before enabling a parser directory. A definition declares literal detection conditions, delimiter or key-value extraction, and typed mappings into the existing event model. [Definition format and limits](docs/parser-definitions.md)
+
+```sh
+definitions=datasets/samples/declarative/definitions
+logbridge parser validate "$definitions/lab-firewall.json"
+logbridge parser test "$definitions/lab-firewall.json" datasets/samples/declarative/firewall.txt
+logbridge parser list --parser-dir "$definitions"
+logbridge parse datasets/samples/declarative/gateway.txt --parser lab-gateway --parser-dir "$definitions"
+logbridge parse datasets/samples/declarative/auth.txt --parser auto --parser-dir "$definitions" --db events.sqlite3
+logbridge search --db events.sqlite3 --parser lab-auth
+```
+
+Validation prints the parser ID and revision. Testing prints ordinary event JSON Lines and sends record errors to stderr. It has no database option. Listing prints the installed built-ins and any definitions loaded from the supplied directory. Definition and selection errors exit with status 2, and record failures exit with status 1.
+
+The collectors accept the same explicit directory. Choose a custom ID or use `auto` to check built-in and approved custom parsers together. [UDP and TCP collection](#collect-udp-syslog)
+
+```sh
+logbridge collect --transport tcp --parser auto --parser-dir "$definitions" --db events.sqlite3
+```
+
+The synthetic examples cover a delimited firewall verdict, key-value gateway activity, and delimited authentication. The firewall definition maps `DENY` to `block`. The gateway's `peer` address stays unmapped because its role is unspecified. The authentication example preserves an offset-less timestamp and reports the ambiguity. Stored custom events use the same search and digest verification as built-in events.
+
+## Retain and inspect unknown records
+
+Use `--retain-unknown` with automatic detection and SQLite to investigate unfamiliar formats. The option is off by default. Only bounded, single-record UTF-8 text with no matching parser is eligible. Ambiguous matches, recognized malformed records, invalid frames, invalid text and oversized records stay out of discovery storage.
+
+Try the synthetic firewall sample twice before enabling its definition. Run these commands in an interactive shell. Each of the first two parses reports `unrecognized format` on line 1, emits no event and exits `1`.
+
+```sh
+db=$(mktemp -d)/discovery.sqlite3
+fixture=datasets/samples/declarative/firewall.txt
+logbridge parse "$fixture" --parser auto --db "$db" --retain-unknown
+logbridge parse "$fixture" --parser auto --db "$db" --retain-unknown
+logbridge unknown list --db "$db" --limit 10
+group_id=$(logbridge unknown list --db "$db" | python -c 'import json,sys; print(json.load(sys.stdin)["groups"][0]["group_id"])')
+logbridge unknown show "$group_id" --db "$db" --limit 1 --offset 0
+```
+
+The list shows one group with two occurrences and two retained samples. It omits raw records. **Show reveals the saved text and provenance**, which may contain sensitive data. Both commands are read-only and return a single JSON object. Use `--limit` (1–100, default 100) and `--offset` (default 0) to page through groups or samples.
+
+Now enable the approved definition and parse the same file again. The new event is searchable and verifiable. Both previous samples remain unchanged.
+
+```sh
+logbridge parse "$fixture" --parser auto --parser-dir datasets/samples/declarative/definitions --db "$db" --retain-unknown
+logbridge search --db "$db" --parser lab-firewall --action block
+event_id=$(logbridge search --db "$db" --parser lab-firewall | python -c 'import json,sys; print(json.load(sys.stdin)["event_id"])')
+logbridge verify "$event_id" --db "$db"
+logbridge unknown list --db "$db"
+```
+
+Collectors can share the same unknown groups. Run each command in a separate terminal with the same database path.
+
+```sh
+logbridge collect --transport udp --parser auto --db events.sqlite3 --retain-unknown
+logbridge collect --transport tcp --parser auto --db events.sqlite3 --retain-unknown
+```
+
+Retained messages still count as rejected. The default policy keeps the 128 most recently observed groups and five newest samples per group. Set `--unknown-max-groups` (1–256) and `--unknown-samples-per-group` (1–16) on each writer to change these limits. The list's `retention` object accounts for evicted groups and samples. File retention enables a 64 KiB line limit including the line ending. Collectors keep their 8 KiB default payload limit.
+
+Groups describe structure only. Browser imports, event search and event statistics continue to operate on normalized events. Parser Studio reads retained evidence separately. See [fingerprint rules, storage guarantees and limitations](docs/unknown-records.md) and the [synthetic grouping fixture](datasets/samples/unknown.txt).
+
+## Analyze an unknown group
+
+Run `logbridge unknown analyze GROUP_ID --db events.sqlite3 --json` with an ID from `unknown list`. The command reads the retained samples for that group in one snapshot. Omit `--json` for indented output.
+
+Try the synthetic observations in a fresh temporary database. The parse step reports four unrecognized lines and exits 1 as expected.
+
+```sh
+db=$(mktemp -d)/analysis.sqlite3
+logbridge parse datasets/samples/unknown.txt --parser auto --db "$db" --retain-unknown
+logbridge unknown list --db "$db"
+group_id=v1-70ce7a9b0ea573703a74958ab519b72c2840c68842f437c050acc53ab054d78c
+logbridge unknown analyze "$group_id" --db "$db" --json
+```
+
+The first two records support a space-separated `key_value` layout. Both start with `SYN-OBS`. The `peer` position contains one IPv4 and one IPv6 address. Its network role stays unknown. The repeated firewall example above has only one distinct body and returns `insufficient_evidence`.
+
+The report excludes complete records and provenance. **Key names and short stable literals can still contain sensitive data.** A null `layout` and warnings explain inconclusive results. [Evidence rules and limits](docs/unknown-records.md#analyze-one-group)
+
+## Review candidate field mappings
+
+Use a group ID from `unknown list`. Both commands read one group without changing the database.
+
+```sh
+logbridge unknown suggest "$group_id" --db "$db"
+logbridge unknown suggest "$group_id" --db "$db" --json
+```
+
+Stage 4B extends address suggestions to source and destination ports, network protocol, firewall action, authentication outcome, HTTP status and original timestamp. Each suggestion requires an explicit label and compatible values across all distinct bodies in an inferred key-value layout. Two distinct bodies are the minimum. Duplicate records add no support. Generic labels such as `peer`, `PORT` and `STATUS` stay unresolved. Competing compatible aliases are withheld. Zero suggestions is a successful review.
+
+The version 2 result includes original keys, aggregate counts and reasons. It omits observed values. A valid time without an offset can support `original_timestamp`. Only a group where every time identifies an instant qualifies for `normalized_timestamp`. Review creates no events or parser definitions.
+
+Try [the synthetic discovery file](datasets/samples/advanced-discovery.txt) in a fresh database. Expect 11 unrecognized lines, exit 1 from ingestion and four groups. The loop inspects all four.
+
+```sh
+db=$(mktemp -d)/mapping.sqlite3
+logbridge parse datasets/samples/advanced-discovery.txt --parser auto --db "$db" --retain-unknown || test "$?" -eq 1
+logbridge unknown list --db "$db" | python -c 'import json,sys; print(*(g["group_id"] for g in json.load(sys.stdin)["groups"]), sep="\n")' |
+while read -r group_id
+do
+  logbridge unknown analyze "$group_id" --db "$db" --json
+  logbridge unknown suggest "$group_id" --db "$db" --json
+done
+```
+
+See [accepted labels, value checks, conflict rules and JSON versions](docs/candidate-mapping.md).
 
 ## Save and retrieve events
 
@@ -235,6 +346,40 @@ Swagger UI 5.36.0 and the dashboard load all assets from the local server. The S
 
 Event search uses the CLI filters with underscore-separated names and also accepts `category`, `has_warnings`, and `import_id`. It caps each page at 100 records and returns the total number of matches. Verification reports `verified`, `mismatch`, or `missing_digest` for an existing event. API errors include a code and message.
 
+### Explore unknown groups in Parser Studio
+
+With the optional API dependencies installed, run this example in a fresh temporary database. The fixture deliberately matches no built-in parser. Expect eleven line diagnostics and exit 1 from ingestion.
+
+```sh
+db=$(mktemp -d)/studio.sqlite3
+logbridge parse datasets/samples/advanced-discovery.txt --parser auto --retain-unknown --db "$db" || test "$?" -eq 1
+logbridge serve --db "$db"
+```
+
+Open [Parser Studio](http://127.0.0.1:8000/#studio) from the sidebar. The example contains four groups, eleven retained samples and zero evictions. Search by all or part of a group ID. Select the ID to inspect its **Overview**, **Samples**, **Structure** and **Suggested mappings**. Use **Refresh** to take a new snapshot after collection or eviction.
+
+The firewall, web and authentication groups support six, three and three suggestions respectively. The fourth group leaves three fields unresolved. Each decision draws on two distinct bodies. The web times qualify for UTC normalization, while one authentication time lacks an offset.
+
+Use **Reveal samples** only when you need the original text and provenance. Switching sections or selecting **Hide samples** clears the displayed records. Treat field names and any screenshots as sensitive. [Discovery API and privacy](docs/unknown-records.md#parser-studio-and-the-discovery-api)
+
+#### Edit and validate field mappings
+
+In **Suggested mappings**, select **Edit mappings** for a group with an inferred layout. The editor starts with every target blank. Use **Accept** or **Reject** on a suggestion, pick another target, or select **Leave unmapped**. **Accept all compatible** fills only untouched suggestions whose targets are free. **Reset** clears a row for review. **Reset all** clears the draft.
+
+Try these checks with the fixture above.
+
+- In the six-field firewall group, accept all suggestions. Assign both `SRC` and `DST` to `source_ip`. Both rows are blocked until you correct the conflict. Restore `DST` to `destination_ip`.
+- In the unresolved group, choose `source_port` for `PORT` and `http_status` for `STATUS`. Those assignments are compatible with this data, but you still need independent knowledge of the format to establish their meaning. Mapping `PROTO` to `network_protocol` fails because one observation is unsupported.
+- In the authentication group, accept `EVENT_TIME` as `original_timestamp`. A missing time zone raises a warning. The original timestamp remains usable.
+
+The server checks each change after a short pause. **Validate mappings** checks immediately. If retention changes the sample set, refresh and review the new evidence. The browser asks before discarding edits. Leaving the editor discards even validated drafts. Mapping validation alone creates no definition. [Draft validation rules and API](docs/candidate-mapping.md#validating-a-draft)
+
+#### Generate and test a parser
+
+After mapping validation passes, choose **Generate parser**. For the synthetic firewall group, enter `demo-firewall`, `Synthetic firewall` and `1.0.0`. Review and confirm the event classification (for example, `network`, `firewall`, `lab`) and the `SRC=` prefix with its five additional key boundaries. Choose **Generate definition**, inspect the schema v1 JSON, then **Test samples**.
+
+Expect three parsed firewall records from two distinct bodies. **Preview event** deliberately reveals one normalized event including its raw log. **Edit configuration** lets you revise the rule. **Copy definition** and **Download JSON** export an inactive draft. Testing never writes events, registers parsers or reprocesses history. Review [detection limits, API requests and CLI export checks](docs/parser-generation.md) before using an exported definition.
+
 ### Import a log file from the browser
 
 Start LogBridge with `logbridge serve --db events.sqlite3`. Open **Import** in the sidebar and drop or choose `datasets/samples/mixed.log`. Leave the parser on **Automatic detection** and select **Preview file**. The synthetic sample shows five input records, four valid events, and a diagnostic for line 2. The warning count is the sum of validation warnings across valid events.
@@ -278,12 +423,19 @@ Use one supported UTF-8 record per message. Journal JSON, untagged SSH diagnosti
 
 - `src/logbridge/event.py` defines the event model and JSON representation.
 - `src/logbridge/parsers/` contains the parser interface and UFW, OpenSSH, and Nginx implementations. `src/logbridge/normalization.py` provides shared field conversions.
+- `src/logbridge/parsers/definition.py` validates declarative parser definitions. `declarative.py` executes them through the shared parser interface.
 - `src/logbridge/cli.py` provides commands for file parsing, live collection, storage queries, and the local server.
 - `src/logbridge/collector.py` receives UDP datagrams and provides a shared parser and SQLite writer for live collection.
 - `src/logbridge/tcp_collector.py` manages TCP connections and backpressure. `src/logbridge/tcp_framing.py` handles octet-counted and line-delimited frames.
 - `src/logbridge/collector_storage.py` saves message bytes and receiver observations alongside digested events in SQLite.
 - `src/logbridge/collection_monitor.py` saves session heartbeats, counters, and bounded diagnostics. `src/logbridge/collection_queries.py` and `src/logbridge/collection_api.py` provide the monitoring and observed-source views.
 - `src/logbridge/storage.py` stores and retrieves serialized events in SQLite.
+- `src/logbridge/records.py` validates bounded text for declarative parsing and discovery. `src/logbridge/fingerprint.py` classifies structure and `src/logbridge/unknown_storage.py` manages the separate discovery tables.
+- `src/logbridge/unknown_analysis.py` summarizes structural evidence in one retained group without modifying the database.
+- `src/logbridge/unknown_queries.py` prepares bounded discovery views. `src/logbridge/unknown_api.py` serves them to `dashboard/studio.js` through the local API.
+- `src/logbridge/mapping_evidence.py` counts compatible observations during opt-in analysis. `src/logbridge/candidate_mapping.py` evaluates that report and explains suggestions and unresolved fields.
+- `src/logbridge/mapping_validation.py` checks draft assignments against a fresh sample snapshot. `dashboard/mapping-editor.js` holds the current choices in memory.
+- `src/logbridge/parser_generation.py` builds schema v1 drafts. `parser_testing.py` checks real parser outputs against source positions and unrelated controls. `dashboard/parser-draft.js` handles local review, preview and export.
 - `src/logbridge/search.py` provides reusable read-only event filters and pagination.
 - `src/logbridge/api.py` exposes the optional local HTTP API.
 - `src/logbridge/import_api.py` validates import requests and streams bounded upload bodies.

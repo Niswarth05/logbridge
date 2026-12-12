@@ -1,0 +1,46 @@
+{
+  "lab-firewall": {
+    "category": "network",
+    "event_type": "firewall",
+    "source_type": "synthetic_firewall",
+    "parser_version": "1.0.0",
+    "original_timestamp": "2026-11-05T09:02:01+01:00",
+    "normalized_timestamp": "2026-11-05T08:02:01+00:00",
+    "source_ip": "192.0.2.10",
+    "destination_ip": "2001:db8::20",
+    "source_port": null,
+    "destination_port": 443,
+    "action": "block",
+    "unmapped_fields": {"marker": ["SYN-FW"], "rule": ["lab-rule-03"]}
+  },
+  "lab-gateway": {
+    "category": "network",
+    "event_type": "http_activity",
+    "source_type": "synthetic_gateway",
+    "parser_version": "1.0.0",
+    "source_ip": null,
+    "destination_ip": null,
+    "source_port": null,
+    "destination_port": null,
+    "http_status": 403,
+    "response_body_bytes": 128,
+    "request_target": "/login?next=a=b",
+    "unmapped_fields": {"peer": ["203.0.113.7"], "trace": ["sample-17"]},
+    "unmapped_tokens": ["SYN-GATEWAY"]
+  },
+  "lab-auth": {
+    "category": "authentication",
+    "event_type": "login",
+    "source_type": "synthetic_auth",
+    "parser_version": "1.0.0",
+    "original_timestamp": "2026-11-05T08:02:01",
+    "normalized_timestamp": null,
+    "source_ip": null,
+    "destination_ip": null,
+    "username": "test-alice",
+    "outcome": "failure",
+    "auth_method": "publickey",
+    "invalid_user": true,
+    "unmapped_fields": {"marker": ["SYN-AUTH"], "peer_hint": ["198.51.100.9"]}
+  }
+}

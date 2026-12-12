@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "parser_id": "lab-auth",
+  "version": "1.0.0",
+  "name": "Synthetic lab authentication",
+  "description": "Example of a synthetic delimited login attempt with a local timestamp.",
+  "detect": {"prefix": "SYN-AUTH|"},
+  "extract": {
+    "kind": "delimited",
+    "delimiter": "|",
+    "fields": ["marker", "time", "principal", "result", "method", "invalid", "peer_hint"]
+  },
+  "event": {"category": "authentication", "event_type": "login", "source_type": "synthetic_auth"},
+  "mappings": [
+    {"source": "time", "target": "timestamp", "type": "timestamp"},
+    {"source": "principal", "target": "username", "type": "string", "required": true},
+    {
+      "source": "result",
+      "target": "outcome",
+      "type": "enum",
+      "required": true,
+      "values": {"OK": "success", "BAD": "failure"},
+      "allowed": ["success", "failure"]
+    },
+    {"source": "method", "target": "auth_method", "type": "string"},
+    {"source": "invalid", "target": "invalid_user", "type": "boolean", "values": {"yes": "true", "no": "false"}}
+  ]
+}

@@ -24,7 +24,9 @@ from logbridge.collector import (
     _run_collection,
 )
 from logbridge.collector_storage import open_tcp_database, save_tcp_event
+from logbridge.parsers.registry import PARSERS, ParserRegistry
 from logbridge.tcp_framing import FramingError, TcpFramer
+from logbridge.unknown_storage import RetentionPolicy
 
 DEFAULT_MAX_CONNECTIONS = 16
 DEFAULT_IDLE_TIMEOUT = 30.0
@@ -140,6 +142,8 @@ def collect_tcp(
     host: str = DEFAULT_HOST,
     port: int = DEFAULT_PORT,
     parser_name: str = "auto",
+    registry: ParserRegistry = PARSERS,
+    retention: RetentionPolicy | None = None,
     max_message_bytes: int = DEFAULT_MAX_MESSAGE_BYTES,
     queue_capacity: int = DEFAULT_QUEUE_CAPACITY,
     max_connections: int = DEFAULT_MAX_CONNECTIONS,
@@ -156,7 +160,7 @@ def collect_tcp(
     if not isfinite(idle_timeout) or idle_timeout <= 0:
         raise ValueError("idle timeout must be finite and positive")
     config = _CollectorConfig(
-        host, port, parser_name, max_message_bytes, queue_capacity
+        host, port, parser_name, max_message_bytes, queue_capacity, retention
     )
     return _run_collection(
         database,
@@ -172,5 +176,6 @@ def collect_tcp(
         ),
         open_database=open_tcp_database,
         save_event=save_tcp_event,
+        registry=registry,
         backlog=max_connections,
     )

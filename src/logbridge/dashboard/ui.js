@@ -22,13 +22,20 @@ export function pageHeading(title, description) {
   return heading;
 }
 
-export async function api(path, { signal } = {}) {
-  const response = await fetch("/api/v1" + path, {
+export async function api(path, { signal, json, token } = {}) {
+  const options = {
     signal,
     cache: "no-store",
     credentials: "same-origin",
     headers: { Accept: "application/json" },
-  });
+  };
+  if (json !== undefined) {
+    options.method = "POST";
+    options.headers["Content-Type"] = "application/json";
+    options.headers["X-LogBridge-CSRF"] = token;
+    options.body = JSON.stringify(json);
+  }
+  const response = await fetch("/api/v1" + path, options);
   let body;
   try {
     body = await response.json();
@@ -39,6 +46,7 @@ export async function api(path, { signal } = {}) {
     const error = new Error(body?.error?.message || "Unable to read the API response.");
     error.status = response.status;
     error.code = body?.error?.code;
+    error.position = body?.error?.position;
     throw error;
   }
   return body;

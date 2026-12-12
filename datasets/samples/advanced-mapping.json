@@ -1,0 +1,81 @@
+{
+  "description": "Synthetic Stage 4B labels. Each case contains independent record bodies and one expected target or abstention reason per position. The optional third entry labels UTC eligibility.",
+  "cases": {
+    "ports": [
+      [["SPT=0 DPT=65535", "SPT=00080 DPT=1", "SPT=0 DPT=65535"], ["source_port", "destination_port"]],
+      [["sport=12 dPort=80", "sport=15 dPort=443"], ["source_port", "destination_port"]],
+      [["SRC_PORT=65535 DST_PORT=0", "SRC_PORT=1024 DST_PORT=53"], ["source_port", "destination_port"]],
+      [["SOURCE_PORT=0022 DESTINATION_PORT=22", "SOURCE_PORT=0023 DESTINATION_PORT=22"], ["source_port", "destination_port"]],
+      [["PORT=22 SRC_DST_PORT=443", "PORT=80 SRC_DST_PORT=53"], ["ambiguous_role", "conflicting_label"]],
+      [["SPT=0 DPT=65536", "SPT=-1 DPT=443"], ["incompatible_type", "incompatible_type"]],
+      [["SPORT=1.2 DPORT=+9", "SPORT=2.0 DPORT=+8"], ["incompatible_type", "incompatible_type"]],
+      [["SPT=000000 DPT=8e1", "SPT=000001 DPT=9e1"], ["incompatible_type", "incompatible_type"]],
+      [["SPT=８０ DPT=22x", "SPT=８１ DPT=23x"], ["incompatible_type", "incompatible_type"]],
+      [["SPT=12 SPORT=13", "SPT=14 SPORT=15"], ["target_collision", "target_collision"]],
+      [["DPT=9 DST_PORT=bad", "DPT=10 DST_PORT=65536"], ["destination_port", "incompatible_type"]],
+      [["DPT=443\n", "DPT=443\r\n"], ["insufficient_evidence"]]
+    ],
+    "protocol": [
+      [["PROTO=TCP", "PROTO=udp"], ["network_protocol"]],
+      [["PROTOCOL=icmp", "PROTOCOL=ICMPv6"], ["network_protocol"]],
+      [["network_protocol=TCP", "network_protocol=ICMP"], ["network_protocol"]],
+      [["PROTO=TCP", "PROTO=SCTP"], ["incompatible_type"]],
+      [["PROTO=6", "PROTO=17"], ["incompatible_type"]],
+      [["PROTOCOL=TCP4", "PROTOCOL=UDP-Lite"], ["incompatible_type"]],
+      [["PROTO=TCP PROTOCOL=TCP", "PROTO=UDP PROTOCOL=UDP"], ["target_collision", "target_collision"]],
+      [["PROTO=\"TCP\"", "PROTO=\"UDP\""], ["incompatible_type"]],
+      [["X_PROTO=TCP", "X_PROTO=UDP"], ["unsupported_key"]]
+    ],
+    "action": [
+      [["ACTION=ALLOW", "ACTION=DENY"], ["action"]],
+      [["ACT=accept", "ACT=BLOCK"], ["action"]],
+      [["firewall_action=PERMIT", "firewall_action=deny"], ["action"]],
+      [["ACTION=DROP", "ACTION=REJECT"], ["incompatible_type"]],
+      [["ACT=BLOCK", "ACT=BLOCKED"], ["incompatible_type"]],
+      [["ACTION=LOG", "ACTION=PASS"], ["incompatible_type"]],
+      [["ACT=0", "ACT=1"], ["incompatible_type"]],
+      [["ACTION=ALLOW ACT=DENY", "ACTION=DENY ACT=BLOCK"], ["target_collision", "target_collision"]],
+      [["FIREWALL_ACTION=ACCEPT", "FIREWALL_ACTION=ACCEPTED"], ["incompatible_type"]]
+    ],
+    "authentication": [
+      [["AUTH_RESULT=SUCCESS", "AUTH_RESULT=FAILURE"], ["outcome"]],
+      [["AUTH_OUTCOME=Accepted", "AUTH_OUTCOME=failed"], ["outcome"]],
+      [["Authentication_Outcome=success", "Authentication_Outcome=failure"], ["outcome"]],
+      [["RESULT=SUCCESS OUTCOME=FAILURE STATUS=200", "RESULT=FAILURE OUTCOME=SUCCESS STATUS=403"], ["ambiguous_role", "ambiguous_role", "ambiguous_role"]],
+      [["AUTH_RESULT=200", "AUTH_RESULT=403"], ["incompatible_type"]],
+      [["AUTH_RESULT=SUCCESS", "AUTH_RESULT=TIMEOUT"], ["incompatible_type"]],
+      [["AUTH_RESULT=OK", "AUTH_RESULT=BAD"], ["incompatible_type"]],
+      [["AUTH_RESULT=FAILURE AUTH_OUTCOME=SUCCESS", "AUTH_RESULT=SUCCESS AUTH_OUTCOME=FAILED"], ["target_collision", "target_collision"]],
+      [["AUTH_OUTCOME=FAILURE", "AUTH_OUTCOME=FAILURE"], ["insufficient_evidence"]]
+    ],
+    "http": [
+      [["HTTP_STATUS=100", "HTTP_STATUS=599"], ["http_status"]],
+      [["HTTP_STATUS_CODE=403", "HTTP_STATUS_CODE=200"], ["http_status"]],
+      [["http_response_status=301", "http_response_status=502"], ["http_status"]],
+      [["STATUS=401 CODE=403 RESPONSE=407", "STATUS=200 CODE=201 RESPONSE=202"], ["ambiguous_role", "ambiguous_role", "ambiguous_role"]],
+      [["HTTP_STATUS=099", "HTTP_STATUS=600"], ["incompatible_type"]],
+      [["HTTP_STATUS=200", "HTTP_STATUS=0200"], ["incompatible_type"]],
+      [["HTTP_STATUS=+200", "HTTP_STATUS=-403"], ["incompatible_type"]],
+      [["HTTP_STATUS=200.0", "HTTP_STATUS=2e2"], ["incompatible_type"]],
+      [["HTTP_STATUS=４０３", "HTTP_STATUS=２００"], ["incompatible_type"]],
+      [["HTTP_STATUS=200 HTTP_STATUS_CODE=201", "HTTP_STATUS=403 HTTP_STATUS_CODE=404"], ["target_collision", "target_collision"]],
+      [["HTTP_STATUS=200", "HTTP_STATUS="], ["incompatible_type"]]
+    ],
+    "timestamp": [
+      [["TIMESTAMP=2024-02-29T00:00:00Z", "TIMESTAMP=2026-12-31T23:59:59.123456789Z"], ["original_timestamp"], true],
+      [["EVENT_TIMESTAMP=2026-12-05T10:30:00+0530", "EVENT_TIMESTAMP=2026-12-05T10:30:00-04:00"], ["original_timestamp"], true],
+      [["event_time=2026-12-05T10:30:00", "event_time=2026-12-05T10:31:00"], ["original_timestamp"], false],
+      [["TIMESTAMP=2026-12-05T10:30:00Z", "TIMESTAMP=2026-12-05T10:30:00"], ["original_timestamp"], false],
+      [["EVENT_TIME=2026-01-01T00:00:00-00:00", "EVENT_TIME=2026-01-01T00:00:00+00:00"], ["original_timestamp"], true],
+      [["TIMESTAMP=[05/Dec/2026:10:30:00 +0530]", "TIMESTAMP=[06/Dec/2026:10:30:00 +0530]"], ["original_timestamp"], true],
+      [["TIMESTAMP=2026-02-29T00:00:00Z", "TIMESTAMP=2024-02-29T00:00:00Z"], ["incompatible_type"]],
+      [["EVENT_TIME=2026-12-01T00:00:00+24:00", "EVENT_TIME=2026-12-01T00:00:00+04:60"], ["incompatible_type"]],
+      [["EVENT_TIME=Dec  5 10:30:00", "EVENT_TIME=Dec  6 10:30:00"], ["incompatible_type"]],
+      [["EVENT_TIMESTAMP=1700000000", "EVENT_TIMESTAMP=1700000001"], ["incompatible_type"]],
+      [["TIMESTAMP=20261205", "TIMESTAMP=20261206"], ["incompatible_type"]],
+      [["EVENT_TIME=2026-01-01T24:00:00Z", "EVENT_TIME=2026-01-01T00:00:60Z"], ["incompatible_type"]],
+      [["TIMESTAMP=2026-01-01T00:00:00Z EVENT_TIME=2026-01-01T00:00:00", "TIMESTAMP=2026-01-02T00:00:00Z EVENT_TIME=2026-01-02T00:00:00"], ["target_collision", "target_collision"]],
+      [["EVENT_TIMESTAMP=2026-12-05", "EVENT_TIMESTAMP=2026-12-06"], ["incompatible_type"]]
+    ]
+  }
+}

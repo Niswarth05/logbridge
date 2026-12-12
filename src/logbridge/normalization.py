@@ -18,6 +18,18 @@ _LEGACY_TIMESTAMP = re.compile(
 _NUMERIC_OFFSET = re.compile(r"([+-])([0-9]{2}):?([0-9]{2})\Z")
 _SUBSECOND = re.compile(r"\.([0-9]+)")
 _PORT = re.compile(r"[0-9]{1,5}\Z")
+_PROTOCOLS = {"TCP", "UDP", "ICMP", "ICMPV6"}
+TIME_LOCAL = re.compile(
+    r"(?P<day>[0-9]{2})/(?P<month>[A-Z][a-z]{2})/(?P<year>[0-9]{4}):"
+    r"(?P<clock>[0-9]{2}:[0-9]{2}:[0-9]{2})(?: (?P<offset>[+-][0-9]{4}))?"
+)
+_MONTHS = {
+    name: f"{number:02}"
+    for number, name in enumerate(
+        "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(), 1
+    )
+}
+_STATUS = re.compile(r"[1-5][0-9]{2}")
 _Value = TypeVar("_Value")
 
 
@@ -92,3 +104,30 @@ def normalize_iso_timestamp(value: str) -> tuple[datetime | None, tuple[str, ...
     if fraction is not None and fraction.group(1)[6:].strip("0"):
         warnings.append("Normalized timestamp has microsecond precision.")
     return normalized, tuple(warnings)
+
+
+def parse_network_protocol(value: str) -> str:
+    """Normalize a supported ASCII network protocol name."""
+    protocol = value.upper()
+    if not value.isascii() or protocol not in _PROTOCOLS:
+        raise ValueError("unsupported network protocol")
+    return protocol
+
+
+def parse_http_status(value: str) -> int:
+    """Validate a three-digit HTTP response status."""
+    if not _STATUS.fullmatch(value):
+        raise ValueError("HTTP status must be a three-digit code from 100 to 599")
+    return int(value)
+
+
+def normalize_time_local(value: str) -> tuple[datetime | None, tuple[str, ...]]:
+    """Validate a combined-log local time without its surrounding brackets."""
+    match = TIME_LOCAL.fullmatch(value)
+    if match is None or match["month"] not in _MONTHS:
+        return None, ("Invalid original timestamp.",)
+
+    month = _MONTHS[match["month"]]
+    offset = match["offset"] or ""
+    iso = f"{match['year']}-{month}-{match['day']}T{match['clock']}{offset}"
+    return normalize_iso_timestamp(iso)

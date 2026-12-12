@@ -9,6 +9,7 @@ from logbridge.event import Event
 from logbridge.normalization import (
     convert_field,
     normalize_iso_timestamp,
+    parse_network_protocol,
     parse_port,
     split_syslog_timestamp,
 )
@@ -26,7 +27,6 @@ _KERNEL_PREAMBLE = re.compile(
     r"(?:[A-Za-z0-9_.-]+[ \t]+)?kernel"
     r"(?:(?:\[[0-9]+\])?:|[ \t]+(?:[0-9]+|-)[ \t]+\S+[ \t]+-)"
 )
-_PROTOCOLS = {"TCP", "UDP", "ICMP", "ICMPV6"}
 
 
 @dataclass(slots=True)
@@ -101,7 +101,7 @@ class UfwParser(Parser[UfwRecord]):
         destination_ip = convert_field(remaining, warnings, "DST", ip_address)
         source_port = convert_field(remaining, warnings, "SPT", parse_port)
         destination_port = convert_field(remaining, warnings, "DPT", parse_port)
-        protocol = convert_field(remaining, warnings, "PROTO", _protocol)
+        protocol = convert_field(remaining, warnings, "PROTO", parse_network_protocol)
         input_interface = convert_field(remaining, warnings, "IN", str)
         output_interface = convert_field(remaining, warnings, "OUT", str)
         return Event(
@@ -152,10 +152,3 @@ def _extract_timestamp(prefix: str) -> tuple[str | None, str | None]:
     if match := _UPTIME.search(remainder.rstrip()):
         return match[0], "Original timestamp is relative kernel time."
     return None, None
-
-
-def _protocol(value: str) -> str:
-    protocol = value.upper()
-    if not value.isascii() or protocol not in _PROTOCOLS:
-        raise ValueError("unsupported network protocol")
-    return protocol

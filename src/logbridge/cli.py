@@ -5,15 +5,28 @@ import json
 import signal
 import sqlite3
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import nullcontext
+from datetime import UTC, datetime
 from importlib.metadata import version
 from pathlib import Path
+from typing import BinaryIO
 
+from logbridge.candidate_mapping import suggest_mappings
 from logbridge.collector import DEFAULT_HOST, DEFAULT_PORT, CollectorError, collect_udp
+from logbridge.event import Event
 from logbridge.parsers import ParseError
+from logbridge.parsers.declarative import DeclarativeParser
+from logbridge.parsers.definition import DefinitionError
 from logbridge.parsers.registry import PARSERS as _PARSERS
-from logbridge.parsers.registry import record_parser
+from logbridge.parsers.registry import (
+    ParserRegistry,
+    UnrecognizedFormat,
+    load_custom_definition,
+    load_parser_registry,
+    record_parser,
+)
+from logbridge.records import MAX_RECORD_BYTES
 from logbridge.search import EventQuery, count_events, search_events
 from logbridge.storage import (
     insert_event,
@@ -22,6 +35,8 @@ from logbridge.storage import (
     verify_event,
 )
 from logbridge.tcp_collector import collect_tcp
+from logbridge.unknown_analysis import analyze_group
+from logbridge.unknown_storage import RetentionPolicy, UnknownStore, inspect_unknown
 
 
 def _display(value: str | Path) -> str:
@@ -45,9 +60,25 @@ def _missing_event(event_id: str, path: Path) -> int:
     return 1
 
 
-def _parse_file(path: Path, parser_name: str, db_path: Path | None = None) -> int:
+def _bounded_records(records: BinaryIO) -> Iterator[bytes | None]:
+    while record := records.readline(MAX_RECORD_BYTES + 1):
+        if len(record) <= MAX_RECORD_BYTES:
+            yield record
+            continue
+        while record and not record.endswith(b"\n"):
+            record = records.readline(MAX_RECORD_BYTES + 1)
+        yield None
+
+
+def _parse_file(
+    path: Path,
+    parse_record: Callable[[str], Event],
+    db_path: Path | None = None,
+    *,
+    bounded: bool = False,
+    retention: RetentionPolicy | None = None,
+) -> int:
     """Stream successful records to stdout and report failures with line numbers."""
-    parse_record = record_parser(parser_name, _PARSERS)
     display_path = _display(path)
     failed = False
     storage = open_event_database(db_path) if db_path is not None else nullcontext()
@@ -57,13 +88,22 @@ def _parse_file(path: Path, parser_name: str, db_path: Path | None = None) -> in
                 db_path, "input log and database must be different files"
             )
         with path.open("rb") as records, storage as database:
-            for line_number, record in enumerate(records, start=1):
+            unknowns = None
+            if retention is not None:
+                assert database is not None
+                unknowns = UnknownStore(database, retention)
+            source = _bounded_records(records) if bounded or unknowns else records
+            for line_number, record in enumerate(source, start=1):
+                unrecognized = False
                 try:
+                    if record is None:
+                        raise ParseError(f"record exceeds {MAX_RECORD_BYTES} bytes")
                     event = parse_record(record.decode("utf-8"))
                 except UnicodeDecodeError:
                     message = "record is not valid UTF-8"
                 except ParseError as error:
                     message = str(error)
+                    unrecognized = isinstance(error, UnrecognizedFormat)
                 else:
                     event_json = json.dumps(event.to_dict())
                     if database is not None:
@@ -76,6 +116,24 @@ def _parse_file(path: Path, parser_name: str, db_path: Path | None = None) -> in
                     file=sys.stderr,
                 )
                 failed = True
+                if unrecognized and unknowns is not None:
+                    assert record is not None
+                    try:
+                        unknowns.retain(
+                            record,
+                            received_at=datetime.now(UTC),
+                            source_type="file",
+                            filename=path.name.encode(
+                                "utf-8", "backslashreplace"
+                            ).decode(),
+                            line_number=line_number,
+                        )
+                    except sqlite3.Error as error:
+                        assert db_path is not None
+                        code = getattr(error, "sqlite_errorname", type(error).__name__)
+                        return _storage_error(
+                            db_path, f"unknown retention failed ({code})"
+                        )
     except sqlite3.Error as error:
         assert db_path is not None
         return _storage_error(db_path, str(error))
@@ -156,7 +214,13 @@ def _serve(db_path: Path, port: int) -> int:
 
 
 def _collect(
-    db_path: Path, transport: str, host: str, port: int, parser_name: str
+    db_path: Path,
+    transport: str,
+    host: str,
+    port: int,
+    parser_name: str,
+    registry: ParserRegistry,
+    retention: RetentionPolicy | None,
 ) -> int:
     stopping = False
 
@@ -186,6 +250,8 @@ def _collect(
                 host=host,
                 port=port,
                 parser_name=parser_name,
+                registry=registry,
+                retention=retention,
                 on_ready=announce,
             )
         except CollectorError as error:
@@ -206,6 +272,172 @@ def _collect(
             signal.signal(signum, handler)
 
 
+def _list_parsers(registry: ParserRegistry) -> int:
+    for parser_id, factory in sorted(registry.items()):
+        parser = factory()
+        details = {
+            "parser_id": parser_id,
+            "version": parser.version,
+            "origin": "builtin",
+        }
+        if isinstance(parser, DeclarativeParser):
+            details.update(
+                origin="custom",
+                name=parser.definition.name,
+                description=parser.definition.description,
+            )
+        print(json.dumps(details))
+    return 0
+
+
+def _parser_action(args: argparse.Namespace, command: argparse.ArgumentParser) -> int:
+    try:
+        if args.action == "list":
+            return _list_parsers(load_parser_registry(args.parser_dir, _PARSERS))
+        definition = load_custom_definition(args.definition, _PARSERS)
+    except (DefinitionError, OSError) as error:
+        command.error(_display(str(error)))
+    if args.action == "test":
+        return _parse_file(args.file, DeclarativeParser(definition).parse, bounded=True)
+    print(
+        json.dumps(
+            {
+                "valid": True,
+                "parser_id": definition.parser_id,
+                "version": definition.version,
+            }
+        )
+    )
+    return 0
+
+
+def _parse_registry(
+    args: argparse.Namespace, command: argparse.ArgumentParser
+) -> ParserRegistry:
+    try:
+        registry = load_parser_registry(args.parser_dir, _PARSERS)
+    except (DefinitionError, OSError) as error:
+        command.error(_display(str(error)))
+    if args.parser != "auto" and args.parser not in registry:
+        choices = ", ".join((*sorted(registry), "auto"))
+        command.error(
+            f"argument --parser: invalid choice: {args.parser!r} (choose from {choices})"
+        )
+    return registry
+
+
+def _retention_options(command: argparse.ArgumentParser) -> None:
+    defaults = RetentionPolicy()
+    command.add_argument(
+        "--retain-unknown",
+        action="store_true",
+        help="retain bounded zero-match samples (requires --parser auto and --db)",
+    )
+    command.add_argument(
+        "--unknown-max-groups",
+        type=int,
+        metavar="N",
+        help=f"keep up to N unknown groups (default: {defaults.max_groups})",
+    )
+    command.add_argument(
+        "--unknown-samples-per-group",
+        type=int,
+        metavar="N",
+        help=f"keep up to N samples per group (default: {defaults.samples_per_group})",
+    )
+
+
+def _retention_policy(
+    args: argparse.Namespace, command: argparse.ArgumentParser
+) -> RetentionPolicy | None:
+    groups = args.unknown_max_groups
+    samples = args.unknown_samples_per_group
+    if not args.retain_unknown:
+        if groups is not None or samples is not None:
+            command.error("unknown retention limits require --retain-unknown")
+        return None
+    if args.parser != "auto" or args.db is None:
+        command.error("--retain-unknown requires --parser auto and --db")
+    defaults = RetentionPolicy()
+    try:
+        return RetentionPolicy(
+            max_groups=defaults.max_groups if groups is None else groups,
+            samples_per_group=defaults.samples_per_group
+            if samples is None
+            else samples,
+        )
+    except ValueError as error:
+        command.error(str(error))
+
+
+def _print_suggestions(report: dict) -> None:
+    """Render only the mapping projection, escaping untrusted identifiers."""
+
+    def print_evidence(item: dict) -> None:
+        if evidence := item.get("evidence"):
+            print("      " + ", ".join(f"{k}={v}" for k, v in evidence.items()))
+
+    print(f"Group {_display(report['group_id'])}  ({report['analysis_status']})")
+    print(
+        f"Distinct samples {report['distinct_samples']}  Duplicates {report['duplicate_samples']}"
+    )
+    for warning in report["warnings"]:
+        print(f"Warning  {warning}")
+    print(f"Suggested ({len(report['suggested'])})")
+    for item in report["suggested"]:
+        types = ", ".join(f"{kind}={n}" for kind, n in item["types"].items())
+        print(
+            f"  [{item['position']}] {ascii(item['key'])} -> {item['target']}  "
+            f"support={item['support']}  {types}  {item['rationale']}"
+        )
+        print_evidence(item)
+    print(f"Unresolved ({len(report['unresolved'])})")
+    for item in report["unresolved"]:
+        key = ascii(item["key"]) if "key" in item else "(unlabeled)"
+        target = f" ({item['contested_target']})" if "contested_target" in item else ""
+        print(
+            f"  [{item['position']}] {key}  {item['reason']}{target}  "
+            f"support={item['support']}  {item['rationale']}"
+        )
+        print_evidence(item)
+
+
+def _unknown_action(args: argparse.Namespace, command: argparse.ArgumentParser) -> int:
+    analyze = args.unknown_action in ("analyze", "suggest")
+    try:
+        if analyze:
+            result = analyze_group(
+                args.db,
+                args.group_id,
+                mapping_evidence=args.unknown_action == "suggest",
+            )
+        else:
+            result = inspect_unknown(
+                args.db, args.group_id, limit=args.limit, offset=args.offset
+            )
+    except (OSError, sqlite3.Error) as error:
+        return _storage_error(args.db, str(error))
+    except UnicodeError:
+        return _storage_error(args.db, "invalid text in retained samples")
+    except ValueError as error:
+        if analyze:
+            return _storage_error(args.db, str(error))
+        command.error(str(error))
+    if result is None:
+        print(
+            f"logbridge: unknown group not found: {_display(args.group_id)}",
+            file=sys.stderr,
+        )
+        return 1
+    if args.unknown_action == "suggest":
+        result = {"group_id": args.group_id, **suggest_mappings(result)}
+        if not args.json:
+            _print_suggestions(result)
+            return 0
+    print(json.dumps(result, indent=2 if analyze and not args.json else None))
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run LogBridge and return an exit status."""
     parser = argparse.ArgumentParser(
@@ -220,13 +452,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     parse_command.add_argument("file", type=Path, help="UTF-8 log file")
     parse_command.add_argument(
         "--parser",
-        choices=(*_PARSERS, "auto"),
         required=True,
-        help="parser to use, or auto to detect each record",
+        help="built-in or configured parser ID, or auto to detect each record",
+    )
+    parse_command.add_argument(
+        "--parser-dir", type=Path, help="load approved local JSON definitions"
     )
     parse_command.add_argument(
         "--db", type=Path, help="store parsed events in this SQLite file"
     )
+    _retention_options(parse_command)
 
     collect_command = subcommands.add_parser(
         "collect", help="receive UDP or TCP Syslog"
@@ -243,12 +478,63 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     collect_command.add_argument(
         "--parser",
-        choices=(*_PARSERS, "auto"),
         default="auto",
-        help="parser to use, or auto to detect each message (default: auto)",
+        help="built-in or configured parser ID, or auto to detect each message (default: auto)",
+    )
+    collect_command.add_argument(
+        "--parser-dir", type=Path, help="load approved local JSON definitions"
     )
     collect_command.add_argument(
         "--db", type=Path, required=True, help="SQLite event database"
+    )
+    _retention_options(collect_command)
+
+    unknown_command = subcommands.add_parser(
+        "unknown", help="inspect retained unknown formats read-only"
+    )
+    unknown_actions = unknown_command.add_subparsers(
+        dest="unknown_action", required=True
+    )
+    groups = unknown_actions.add_parser(
+        "list", help="summarize groups without raw records"
+    )
+    groups.set_defaults(group_id=None)
+    show = unknown_actions.add_parser("show", help="display raw samples and provenance")
+    show.add_argument("group_id")
+    analyze = unknown_actions.add_parser(
+        "analyze", help="describe structure across distinct retained samples"
+    )
+    suggest = unknown_actions.add_parser(
+        "suggest",
+        help="review candidate field mappings from structural and value evidence",
+    )
+    for action in (analyze, suggest):
+        action.add_argument("group_id")
+        action.add_argument("--json", action="store_true", help="print compact JSON")
+    for action in (groups, show, analyze, suggest):
+        action.add_argument("--db", type=Path, required=True)
+    for action in (groups, show):
+        action.add_argument("--limit", type=int, default=100, help="page size (1-100)")
+        action.add_argument("--offset", type=int, default=0, help="rows to skip")
+
+    parser_command = subcommands.add_parser(
+        "parser", help="validate, test, or list parser definitions"
+    )
+    parser_actions = parser_command.add_subparsers(dest="action", required=True)
+    parser_validate = parser_actions.add_parser(
+        "validate", help="validate one JSON definition"
+    )
+    parser_validate.add_argument("definition", type=Path)
+    parser_test = parser_actions.add_parser(
+        "test", help="parse sample records without storing events"
+    )
+    parser_test.add_argument("definition", type=Path)
+    parser_test.add_argument("file", type=Path)
+    parser_list = parser_actions.add_parser(
+        "list", help="list available parser IDs and versions"
+    )
+    parser_list.add_argument(
+        "--parser-dir", type=Path, help="load approved local JSON definitions"
     )
 
     get_command = subcommands.add_parser("get", help="retrieve a stored event by ID")
@@ -304,9 +590,32 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
     if args.command == "parse":
-        return _parse_file(args.file, args.parser, args.db)
+        registry = _parse_registry(args, parse_command)
+        bounded = (args.parser == "auto" and registry.keys() != _PARSERS.keys()) or (
+            args.parser != "auto" and args.parser not in _PARSERS
+        )
+        return _parse_file(
+            args.file,
+            record_parser(args.parser, registry),
+            args.db,
+            bounded=bounded,
+            retention=_retention_policy(args, parse_command),
+        )
     if args.command == "collect":
-        return _collect(args.db, args.transport, args.host, args.port, args.parser)
+        registry = _parse_registry(args, collect_command)
+        return _collect(
+            args.db,
+            args.transport,
+            args.host,
+            args.port,
+            args.parser,
+            registry,
+            _retention_policy(args, collect_command),
+        )
+    if args.command == "unknown":
+        return _unknown_action(args, unknown_command)
+    if args.command == "parser":
+        return _parser_action(args, parser_command)
     if args.command == "get":
         return _get_event(args.event_id, args.db)
     if args.command == "verify":
