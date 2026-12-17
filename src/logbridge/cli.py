@@ -27,6 +27,13 @@ from logbridge.parsers.registry import (
     record_parser,
 )
 from logbridge.records import MAX_RECORD_BYTES
+from logbridge.registry_storage import (
+    RegistryError,
+    export_registered,
+    inspect_registered,
+    list_registered,
+    verify_registered,
+)
 from logbridge.search import EventQuery, count_events, search_events
 from logbridge.storage import (
     insert_event,
@@ -438,6 +445,35 @@ def _unknown_action(args: argparse.Namespace, command: argparse.ArgumentParser) 
     return 0
 
 
+def _registry_action(args: argparse.Namespace) -> int:
+    try:
+        if args.action == "list":
+            result = list_registered(args.db, args.limit, args.offset, args.parser_id)
+        elif args.action == "show":
+            result = inspect_registered(args.db, args.parser_id, args.version)
+        elif args.action == "verify":
+            result = verify_registered(args.db, args.parser_id, args.version)
+            if not result["verified"]:
+                print("logbridge: definition integrity mismatch", file=sys.stderr)
+                return 1
+        else:
+            data = export_registered(args.db, args.parser_id, args.version)
+            with args.output.open("xb") as out:
+                out.write(data)
+            return 0
+    except RegistryError as error:
+        print(f"logbridge: {error}", file=sys.stderr)
+        return 1
+    except FileExistsError:
+        print("logbridge: export destination already exists", file=sys.stderr)
+        return 1
+    except (sqlite3.Error, OSError):
+        print("logbridge: unable to read registry or write export", file=sys.stderr)
+        return 1
+    print(json.dumps(result))
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run LogBridge and return an exit status."""
     parser = argparse.ArgumentParser(
@@ -537,6 +573,27 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--parser-dir", type=Path, help="load approved local JSON definitions"
     )
 
+    archive = subcommands.add_parser(
+        "registry", help="inspect inactive approved parser versions"
+    )
+    actions = archive.add_subparsers(dest="action", required=True)
+    listing = actions.add_parser("list", help="list registered versions")
+    listing.add_argument("--parser-id")
+    listing.add_argument("--limit", type=int, default=20)
+    listing.add_argument("--offset", type=int, default=0)
+    listing.add_argument("--db", type=Path, required=True)
+    for name, help_text in (
+        ("show", "show definition and approval history"),
+        ("verify", "check stored definition bytes"),
+        ("export", "write a verified definition to a new file"),
+    ):
+        action = actions.add_parser(name, help=help_text)
+        action.add_argument("parser_id")
+        action.add_argument("version")
+        action.add_argument("--db", type=Path, required=True)
+        if name == "export":
+            action.add_argument("--output", type=Path, required=True)
+
     get_command = subcommands.add_parser("get", help="retrieve a stored event by ID")
     get_command.add_argument("event_id", help="ID of the stored event")
     get_command.add_argument(
@@ -616,6 +673,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _unknown_action(args, unknown_command)
     if args.command == "parser":
         return _parser_action(args, parser_command)
+    if args.command == "registry":
+        return _registry_action(args)
     if args.command == "get":
         return _get_event(args.event_id, args.db)
     if args.command == "verify":

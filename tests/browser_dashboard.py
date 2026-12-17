@@ -29,6 +29,7 @@ from selenium.webdriver.support.select import Select
 from selenium.webdriver.support.ui import WebDriverWait
 
 from browser_generation import check_generation
+from browser_registry import check_registry
 from browser_studio import check_studio
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -700,6 +701,9 @@ def main() -> None:
                     generation,
                     options.screenshots,
                 )
+            check_registry(
+                driver, server, options.cli.absolute(), temp, options.screenshots
+            )
             check_only_loopback_requests(driver)
     print(
         f"Chromium checks passed with external requests blocked. Screenshots: {options.screenshots}"

@@ -29,6 +29,8 @@ from logbridge.import_api import (
 )
 from logbridge.imports import ImportFailure, ImportService, load_import_provenance
 from logbridge.parsers.registry import PARSERS
+from logbridge.registry_api import registry_routes
+from logbridge.registry_storage import RegistryError
 from logbridge.search import EventQuery, search_page
 from logbridge.statistics import event_statistics
 from logbridge.storage import load_event, verify_event
@@ -156,8 +158,18 @@ def create_app(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
         hosts = request.headers.getlist("host")
+        registry_request = request.scope["path"].startswith("/api/v1/registry")
         if len(hosts) != 1 or not _LOCAL_HOST.fullmatch(hosts[0]):
             response = _error(400, "invalid_host", "Only local hosts are allowed.")
+        elif registry_request and (
+            request.headers.getlist("origin")
+            not in ([], [f"{request.url.scheme}://{hosts[0]}"])
+            or request.headers.getlist("sec-fetch-site")
+            not in ([], ["same-origin"], ["none"])
+        ):
+            response = _error(
+                403, "invalid_origin", "Registry inspection requires the same origin."
+            )
         else:
             # Keep server exception logs free of traceback details and request data.
             try:
@@ -166,7 +178,7 @@ def create_app(
                 response = _error(
                     500, "internal_error", "Unable to complete the request."
                 )
-        if request.scope["path"].startswith("/api/v1/unknown/"):
+        if registry_request or request.scope["path"].startswith("/api/v1/unknown/"):
             response.headers["Cache-Control"] = "no-store"
             response.headers["X-Content-Type-Options"] = "nosniff"
             response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
@@ -178,9 +190,12 @@ def create_app(
     ) -> JSONResponse:
         return _error(422, "invalid_parameters", "Invalid request parameters.")
 
+    @app.exception_handler(RegistryError)
     @app.exception_handler(ImportFailure)
-    async def import_error(_request: Request, error: ImportFailure) -> JSONResponse:
-        return _error(error.status, error.code, error.message)
+    async def import_error(
+        _request: Request, error: ImportFailure | RegistryError
+    ) -> JSONResponse:
+        return _error(error.status, error.code, str(error))
 
     @app.exception_handler(HTTPException)
     async def http_error(_request: Request, error: HTTPException) -> JSONResponse:
@@ -279,5 +294,6 @@ def create_app(
 
     app.include_router(import_routes(service, limit, mutation_token))
     app.include_router(collection_routes(database, mutation_token))
+    app.include_router(registry_routes(database))
     app.include_router(unknown_routes(database, mutation_token, limit))
     return app

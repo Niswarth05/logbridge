@@ -13,38 +13,8 @@ from selenium.webdriver.support.expected_conditions import alert_is_present
 from selenium.webdriver.support.ui import Select, WebDriverWait
 
 
-def check_generation(driver, origin: str, cli: Path, db: Path, shots: Path):
-    """Use only synthetic evidence and a fresh database within the temporary test directory."""
-    temp = db.parent
-    fixture = (
-        Path(__file__).resolve().parents[1] / "datasets/samples/advanced-discovery.txt"
-    )
-    additional = temp / "discovery-extra.txt"
-    additional.write_text(
-        "SYN-FW|DENY|192.0.2.3|<img/onerror=alert(1)>\nSYN-FW|ALLOW|2001:db8::1|private\n"
-        "peer=192.0.2.3\npeer=192.0.2.4\n"
-        "TIME=[05/Dec/2026:16:04:56 +0530]|PORT=123|PROTO=UDP\n"
-        "TIME=[05/Dec/2026:16:04:57 +0530]|PORT=321|PROTO=TCP\n"
-    )
-
-    def retain(source):
-        result = subprocess.run(
-            [cli, "parse", source, "--db", db, "--parser", "auto", "--retain-unknown"],
-            capture_output=True,
-        )
-        assert result.returncode == 1 and result.stderr.count(
-            b"unrecognized format"
-        ) == len(source.read_bytes().splitlines())
-
-    retain(fixture)
-    retain(additional)
-    before = db.read_bytes()
-    downloads = temp / "downloads"
-    downloads.mkdir()
-    driver.execute_cdp_cmd(
-        "Browser.setDownloadBehavior",
-        {"behavior": "allow", "downloadPath": str(downloads)},
-    )
+def studio_controls(driver, shots: Path, prefix: str):
+    """Shared Studio navigation and responsive screenshot checks."""
     wait = WebDriverWait(
         driver, 8, ignored_exceptions=(StaleElementReferenceException,)
     )
@@ -96,10 +66,47 @@ def check_generation(driver, origin: str, cli: Path, db: Path, shots: Path):
                     "clip": {**size, "scale": 1},
                 },
             )
-            (shots / f"draft-{name}-{mode}.png").write_bytes(
+            (shots / f"{prefix}-{name}-{mode}.png").write_bytes(
                 base64.b64decode(png["data"])
             )
         resize(1440, 960)
+
+    return wait, find, click, resize, capture
+
+
+def check_generation(driver, origin: str, cli: Path, db: Path, shots: Path):
+    """Use only synthetic evidence and a fresh database within the temporary test directory."""
+    temp = db.parent
+    fixture = (
+        Path(__file__).resolve().parents[1] / "datasets/samples/advanced-discovery.txt"
+    )
+    additional = temp / "discovery-extra.txt"
+    additional.write_text(
+        "SYN-FW|DENY|192.0.2.3|<img/onerror=alert(1)>\nSYN-FW|ALLOW|2001:db8::1|private\n"
+        "peer=192.0.2.3\npeer=192.0.2.4\n"
+        "TIME=[05/Dec/2026:16:04:56 +0530]|PORT=123|PROTO=UDP\n"
+        "TIME=[05/Dec/2026:16:04:57 +0530]|PORT=321|PROTO=TCP\n"
+    )
+
+    def retain(source):
+        result = subprocess.run(
+            [cli, "parse", source, "--db", db, "--parser", "auto", "--retain-unknown"],
+            capture_output=True,
+        )
+        assert result.returncode == 1 and result.stderr.count(
+            b"unrecognized format"
+        ) == len(source.read_bytes().splitlines())
+
+    retain(fixture)
+    retain(additional)
+    before = db.read_bytes()
+    downloads = temp / "downloads"
+    downloads.mkdir()
+    driver.execute_cdp_cmd(
+        "Browser.setDownloadBehavior",
+        {"behavior": "allow", "downloadPath": str(downloads)},
+    )
+    wait, find, click, resize, capture = studio_controls(driver, shots, "draft")
 
     def start(label, manual):
         find("main tr", label).find_element(By.TAG_NAME, "a").click()

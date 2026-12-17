@@ -1,3 +1,4 @@
+import { approvalPanel, receiptPanel } from "./registry.js";
 import { api, node, stateNote } from "./ui.js";
 import { button, sectionHeader, table } from "./studio-ui.js";
 
@@ -122,7 +123,7 @@ function testResults(report, preview) {
   return result;
 }
 
-export function configureParser(body, base, signal, report, mappings, back) {
+export function configureParser(body, base, signal, report, mappings, back, registered) {
   const rule = report.detection;
   const form = configuration(rule);
   const status = node("div", "draft-status");
@@ -148,7 +149,7 @@ export function configureParser(body, base, signal, report, mappings, back) {
   }
 
   function view(title, ...content) {
-    const header = sectionHeader(title, "Draft only · No registration or activation");
+    const header = sectionHeader(title, "Parser Studio · Registration and activation are separate");
     header.append(node("span", "badge badge-warning", "Inactive"));
     body.replaceChildren(header, ...content, status);
     const heading = header.querySelector("h2");
@@ -156,12 +157,13 @@ export function configureParser(body, base, signal, report, mappings, back) {
     heading.focus();
   }
 
-  async function post(route, data, done) {
+  async function post(route, data, done, failed = () => {}) {
     stop();
     request = new AbortController();
     const current = request;
     submit.disabled = true;
-    status.textContent = route === "generate-parser" ? "Checking definition…" : "Testing retained samples…";
+    status.textContent = route === "register-parser" ? "Rechecking evidence and registering…" :
+      route === "generate-parser" ? "Checking definition…" : "Testing retained samples…";
     try {
       const { token } = await api("/imports/csrf", { signal: current.signal });
       const response = await api(base + "/" + route, { signal: current.signal, token, json: data });
@@ -171,6 +173,7 @@ export function configureParser(body, base, signal, report, mappings, back) {
     } catch (error) {
       if (current.signal.aborted) return;
       stop();
+      failed();
       const field = mappings[error.position];
       const context = field ? (field.key ?? "Position " + field.position) + " — " : "";
       status.append(stateNote(context + (error.status ? error.message : "Server unavailable. Check the local server and retry."), "error"));
@@ -193,9 +196,29 @@ export function configureParser(body, base, signal, report, mappings, back) {
     function test(index) {
       output.replaceChildren();
       post("test-parser", { ...testing, preview_index: index }, (result) => {
+        if (result.definition_sha256 !== testing.definition_sha256) {
+          status.append(stateNote("Definition changed. Generate it again before review.", "error"));
+          return;
+        }
         viewer.open = false;
         const results = testResults(result, test);
         output.replaceChildren(results);
+        if (result.passed && result.review_token) {
+          const footer = node("div", "draft-footer");
+          footer.append(button("Review and register", () => {
+            output.querySelector(".draft-preview")?.remove();
+            const panel = approvalPanel(response.definition, result,
+              () => view("Generated definition", tools, viewer, output),
+              (approval, retry) => post("register-parser", {
+                ...testing, review_token: result.review_token, ...approval,
+              }, (saved) => {
+                registered();
+                view("Parser registered", receiptPanel(saved));
+              }, retry));
+            view("Review and register", panel);
+          }, true));
+          output.append(footer);
+        }
         if (result.preview) {
           const preview = node("section", "draft-preview");
           const header = sectionHeader("Normalized preview · Sample " + (index + 1), "Temporary event · Includes raw record");

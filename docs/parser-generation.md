@@ -11,7 +11,8 @@ Start with the [synthetic discovery walkthrough](../README.md#explore-unknown-gr
 | Definition validation | The same version 1 loader as the CLI checks the generated UTF-8 bytes before Studio displays the definition. |
 | Testing | The existing declarative engine runs in memory. A pass applies only to the selected revision, tested controls and known parsers. |
 | Export | **Copy definition** and **Download JSON** transfer the draft to the local clipboard or a file. They do not change the running service. |
-| Activation | Requires a separate decision outside Studio. This workflow never writes to a parser registry, activates a parser or reprocesses events. |
+| Approval and registration | After a passing test, [review and register](registry.md) explicitly to save one inactive version. |
+| Activation | Unavailable. The archive never feeds automatic detection or reprocesses events. |
 
 ### Configure and review
 
@@ -42,7 +43,7 @@ A reviewed `original_timestamp` maps to the schema's virtual `timestamp` target.
 
 Six synthetic controls cover built-in and unrelated formats. The newest retained record from each of up to 32 other recently seen groups is also checked. Similar groups may intentionally share a rule. Review any reported overlap. This bounded check cannot establish universal coverage or rule out every conflict.
 
-Reports omit raw records and normalized event values. **Preview event** reruns checks and reveals one temporary event, including its raw log and unmapped values. **Hide preview** clears it. Event IDs and processing times are newly generated. The mapping, configuration, tests and previews remain transient. Treat field names, exported definitions, clipboard contents and screenshots as potentially sensitive.
+Reports omit raw records and normalized event values. **Preview event** reruns checks and reveals one temporary event, including its raw log and unmapped values. **Hide preview** clears it. Event IDs and processing times are newly generated. Drafts and previews stay in memory. Explicit registration saves the definition and a summary of the tests. Treat field names, exported definitions, clipboard contents and screenshots as potentially sensitive.
 
 ## Local API
 
@@ -66,7 +67,7 @@ Both endpoints below use POST under `/api/v1/unknown/groups/{group_id}`. Use the
 ```
 
 2. The result contains `group_id`, `revision`, `definition`, `definition_sha256` and `warnings`. The digest covers two-space-indented UTF-8 JSON with a final LF. This binds the test to the reviewed bytes. It is not a signature.
-3. Send the same generation request plus `definition_sha256` to `POST /test-parser`. Omit `preview_index` for diagnostics only or specify a zero-based index in newest-first sample order for one preview. The server regenerates the definition and rejects a digest mismatch. It never accepts a client definition, validation result or source evidence.
+3. Send the same generation request plus `definition_sha256` to `POST /test-parser`. Omit `preview_index` for diagnostics only or specify a zero-based index in newest-first sample order for one preview. The server regenerates the definition and rejects a digest mismatch. It never accepts a client definition, validation result or source evidence. A passing test returns a short-lived review token for [optional approval](registry.md).
 4. A test with mismatches returns HTTP 200 and `passed: false`. A stale revision or changed definition returns 409. Refresh the group after an eviction. An absent group returns 404 and invalid settings or mappings return 422. Field-specific errors include the zero-based `position` when applicable.
 
 ## Reproduce the CLI comparison

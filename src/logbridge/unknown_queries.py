@@ -181,34 +181,41 @@ def draft_snapshot(
     with closing(connect_read_only(database)) as db:
         db.row_factory = sqlite3.Row
         db.execute("BEGIN")
-        if not has_unknown_groups(db):
-            return None, False, []
-        page = load_group_page(db, group_id, MAX_SAMPLES_PER_GROUP, 0)
-        if page is None:
-            return None, False, []
-        page["revision"] = _revision([s["sample_id"] for s in page["samples"]])
-        used = (
-            has_events_table(db)
-            and db.execute(
-                """SELECT 1 FROM events WHERE CASE WHEN json_valid(event_json)
-               THEN json_extract(event_json,'$.parser_id') END = ? LIMIT 1""",
-                (parser_id,),
-            ).fetchone()
-            is not None
+        return load_draft_snapshot(db, group_id, parser_id, controls=controls)
+
+
+def load_draft_snapshot(
+    db: sqlite3.Connection, group_id: str, parser_id: str, *, controls: bool
+) -> tuple[dict | None, bool, list[str]]:
+    """Read generation inputs within the caller's transaction, including registration."""
+    if not has_unknown_groups(db):
+        return None, False, []
+    page = load_group_page(db, group_id, MAX_SAMPLES_PER_GROUP, 0)
+    if page is None:
+        return None, False, []
+    page["revision"] = _revision([s["sample_id"] for s in page["samples"]])
+    used = (
+        has_events_table(db)
+        and db.execute(
+            """SELECT 1 FROM events WHERE CASE WHEN json_valid(event_json)
+           THEN json_extract(event_json,'$.parser_id') END = ? LIMIT 1""",
+            (parser_id,),
+        ).fetchone()
+        is not None
+    )
+    unrelated = []
+    if controls:
+        ids = db.execute(
+            """SELECT group_id FROM unknown_groups WHERE group_id != ?
+                          ORDER BY last_seen DESC,group_id LIMIT 32""",
+            (group_id,),
         )
-        unrelated = []
-        if controls:
-            ids = db.execute(
-                """SELECT group_id FROM unknown_groups WHERE group_id != ?
-                              ORDER BY last_seen DESC,group_id LIMIT 32""",
-                (group_id,),
-            )
-            for row in ids:
-                sample = db.execute(
-                    """SELECT raw_record FROM unknown_samples WHERE group_id=?
-                                     ORDER BY received_at DESC,sample_id LIMIT 1""",
-                    (row[0],),
-                ).fetchone()
-                if sample:
-                    unrelated.append(sample[0].decode("utf-8"))
+        for row in ids:
+            sample = db.execute(
+                """SELECT raw_record FROM unknown_samples WHERE group_id=?
+                                 ORDER BY received_at DESC,sample_id LIMIT 1""",
+                (row[0],),
+            ).fetchone()
+            if sample:
+                unrelated.append(sample[0].decode("utf-8"))
     return page, used, unrelated

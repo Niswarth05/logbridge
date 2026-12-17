@@ -6,7 +6,7 @@ Version 0.3.0 adds an investigation dashboard, a local HTTP API with offline Swa
 
 Version 0.4.0 adds live UDP and TCP Syslog collection, collector sessions, observed-source monitoring, and transport provenance. [Changelog](CHANGELOG.md)
 
-Version 0.5.0.dev0 adds execution of locally approved declarative parser definitions, opt-in [unknown record retention](#retain-and-inspect-unknown-records), [offline structural analysis](#analyze-an-unknown-group), [candidate field mappings](#review-candidate-field-mappings) and an interactive [Parser Studio](#explore-unknown-groups-in-parser-studio) with in-memory mapping drafts and [declarative parser generation](#generate-and-test-a-parser).
+Version 0.5.0.dev0 adds execution of locally approved declarative parser definitions, opt-in [unknown record retention](#retain-and-inspect-unknown-records), [offline structural analysis](#analyze-an-unknown-group), [candidate field mappings](#review-candidate-field-mappings) and an interactive [Parser Studio](#explore-unknown-groups-in-parser-studio) with in-memory mapping drafts, [declarative parser generation](#generate-and-test-a-parser) and [approval of inactive parser versions](#approve-and-inspect-a-parser-version).
 
 ## Getting started
 
@@ -380,6 +380,26 @@ After mapping validation passes, choose **Generate parser**. For the synthetic f
 
 Expect three parsed firewall records from two distinct bodies. **Preview event** deliberately reveals one normalized event including its raw log. **Edit configuration** lets you revise the rule. **Copy definition** and **Download JSON** export an inactive draft. Testing never writes events, registers parsers or reprocesses history. Review [detection limits, API requests and CLI export checks](docs/parser-generation.md) before using an exported definition.
 
+#### Approve and inspect a parser version
+
+After the firewall tests pass, select **Review and register**. Check the identity, event classification, detection literals, mappings, sample results, unrelated controls and SHA-256. Expand **Full definition and value mappings** to check every conversion. Only approve a rule you understand. Acknowledge any warnings separately. Keep secrets and sample records out of the optional notes.
+
+Check the approval box and choose **Approve and register**. LogBridge repeats the checks and saves the exact definition, approval and history together in the selected SQLite database. A restart preserves the registration. If a review expires after 15 minutes or the server restarts before approval, test again. If the samples changed, refresh the group and review the new evidence.
+
+In **Parsers → Registered custom parsers**, choose **Inspect** to review the history, verify integrity or download the JSON. Repeat the Studio workflow with the same ID and a new version such as `1.1.0`, then select **Compare versions**. Both versions remain **inactive**. Automatic parsing, browser imports and collection continue using their existing parser selection. File-based loading through `--parser-dir` remains explicit.
+
+Use the same database as the Studio example with the following read-only commands. Export requires a new destination file.
+
+```sh
+logbridge registry list --db "$db"
+logbridge registry show demo-firewall 1.0.0 --db "$db"
+logbridge registry verify demo-firewall 1.0.0 --db "$db"
+logbridge registry export demo-firewall 1.0.0 --db "$db" --output demo-firewall-1.0.0.json
+logbridge parser validate demo-firewall-1.0.0.json
+```
+
+Approval records a local decision without authenticating a person. The checks cover bounded examples and cannot rule out future collisions. A database administrator can rewrite a definition, its digest and its audit history. See the [registry API, transaction guarantees and limitations](docs/registry.md).
+
 ### Import a log file from the browser
 
 Start LogBridge with `logbridge serve --db events.sqlite3`. Open **Import** in the sidebar and drop or choose `datasets/samples/mixed.log`. Leave the parser on **Automatic detection** and select **Preview file**. The synthetic sample shows five input records, four valid events, and a diagnostic for line 2. The warning count is the sum of validation warnings across valid events.
@@ -435,6 +455,7 @@ Use one supported UTF-8 record per message. Journal JSON, untagged SSH diagnosti
 - `src/logbridge/unknown_queries.py` prepares bounded discovery views. `src/logbridge/unknown_api.py` serves them to `dashboard/studio.js` through the local API.
 - `src/logbridge/mapping_evidence.py` counts compatible observations during opt-in analysis. `src/logbridge/candidate_mapping.py` evaluates that report and explains suggestions and unresolved fields.
 - `src/logbridge/mapping_validation.py` checks draft assignments against a fresh sample snapshot. `dashboard/mapping-editor.js` holds the current choices in memory.
+- `src/logbridge/registration.py` revalidates tested drafts for explicit approval. `registry_storage.py` stores inactive versions and audit history. `registry_api.py` serves inspection and verified downloads.
 - `src/logbridge/parser_generation.py` builds schema v1 drafts. `parser_testing.py` checks real parser outputs against source positions and unrelated controls. `dashboard/parser-draft.js` handles local review, preview and export.
 - `src/logbridge/search.py` provides reusable read-only event filters and pagination.
 - `src/logbridge/api.py` exposes the optional local HTTP API.

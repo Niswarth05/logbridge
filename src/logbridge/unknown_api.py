@@ -1,4 +1,4 @@
-"""Read-only discovery routes. Record text requires an explicit sample or preview request."""
+"""Discovery and explicit approval routes. Record text requires an explicit sample or preview request."""
 
 import json
 from pathlib import Path
@@ -14,8 +14,8 @@ from logbridge.import_api import _media_type, _read_body, _validate_mutation
 from logbridge.imports import ImportFailure
 from logbridge.mapping_validation import Assignment, InvalidDraft, validate_mappings
 from logbridge.parser_generation import GenerationError, ParserSettings, generate_parser
-from logbridge.parser_testing import run_parser_tests
 from logbridge.parsers.definition import MAX_FIELDS, DefinitionError
+from logbridge.registration import RegistrationService, Review
 from logbridge.unknown_queries import (
     DiscoveryIndex,
     draft_snapshot,
@@ -80,9 +80,34 @@ class _Settings(BaseModel):
 class _Generate(_Draft):
     settings: _Settings
 
+    def configuration(self) -> ParserSettings:
+        return ParserSettings(
+            **self.settings.model_dump(exclude={"contains"}),
+            contains=tuple(self.settings.contains),
+        )
 
-class _Test(_Generate):
+
+class _Reviewed(_Generate):
     definition_sha256: str = Field(pattern="^[0-9a-f]{64}$")
+
+    def review(self, group_id: str) -> Review:
+        return Review(
+            group_id,
+            self.revision,
+            tuple(self.assignments()),
+            self.configuration(),
+            self.definition_sha256,
+        )
+
+
+class _Register(_Reviewed):
+    approved: bool
+    acknowledge_warnings: bool = False
+    notes: str = Field(default="", max_length=1000)
+    review_token: str = Field(pattern="^[0-9]{10}\\.[0-9a-f]{32}\\.[0-9a-f]{64}$")
+
+
+class _Test(_Reviewed):
     preview_index: int | None = Field(default=None, ge=0, lt=MAX_SAMPLES_PER_GROUP)
 
 
@@ -97,6 +122,7 @@ def unknown_routes(database: Path, token: str, upload_limit: int) -> APIRouter:
     """Bind discovery to the server database, independent of the browser import API."""
     router = APIRouter(prefix="/api/v1/unknown/groups", tags=["discovery"])
     index = DiscoveryIndex(database)
+    registrations = RegistrationService(database)
 
     def read(group_id: str, query: _Snapshot) -> dict | JSONResponse:
         page = retained_group(database, group_id)
@@ -178,10 +204,9 @@ def unknown_routes(database: Path, token: str, upload_limit: int) -> APIRouter:
             check_draft, group_id, await read_draft(request, _Draft)
         )
 
-    def build(group_id: str, draft: _Generate) -> JSONResponse:
-        testing = isinstance(draft, _Test)
-        page, used, unrelated = draft_snapshot(
-            database, group_id, draft.settings.parser_id, controls=testing
+    def generate_definition(group_id: str, draft: _Generate) -> dict:
+        page, used, _ = draft_snapshot(
+            database, group_id, draft.settings.parser_id, controls=False
         )
         if page is None:
             raise ImportFailure(
@@ -199,34 +224,31 @@ def unknown_routes(database: Path, token: str, upload_limit: int) -> APIRouter:
                 "parser_id_collision",
                 "Parser ID already appears in saved events. Choose another ID.",
             )
-        settings = ParserSettings(
-            **draft.settings.model_dump(exclude={"contains"}),
-            contains=tuple(draft.settings.contains),
+        generated = generate_parser(
+            page, group_id, draft.revision, draft.assignments(), draft.configuration()
         )
+        return {
+            "group_id": group_id,
+            "revision": draft.revision,
+            "definition_sha256": generated.digest,
+            "warnings": generated.warnings,
+            "definition": json.loads(generated.payload),
+        }
+
+    def build(group_id: str, draft: _Generate) -> JSONResponse:
         try:
-            generated = generate_parser(
-                page, group_id, draft.revision, draft.assignments(), settings
-            )
-            result = {
-                "group_id": group_id,
-                "revision": draft.revision,
-                "definition_sha256": generated.digest,
-                "warnings": generated.warnings,
-            }
-            if isinstance(draft, _Test):
-                if draft.definition_sha256 != generated.digest:
-                    raise ImportFailure(
-                        409,
-                        "definition_changed",
-                        "The draft changed. Generate the definition again.",
-                    )
-                result.update(
-                    run_parser_tests(
-                        generated, page, unrelated, preview_index=draft.preview_index
-                    )
+            if isinstance(draft, _Register):
+                result = registrations.register(
+                    draft.review(group_id),
+                    review_token=draft.review_token,
+                    approved=draft.approved,
+                    acknowledge_warnings=draft.acknowledge_warnings,
+                    notes=draft.notes,
                 )
+            elif isinstance(draft, _Test):
+                result = registrations.test(draft.review(group_id), draft.preview_index)
             else:
-                result["definition"] = json.loads(generated.payload)
+                result = generate_definition(group_id, draft)
         except GenerationError as error:
             return JSONResponse(
                 {
@@ -259,6 +281,13 @@ def unknown_routes(database: Path, token: str, upload_limit: int) -> APIRouter:
         """Regenerate the bound definition, test all records and optionally preview one."""
         return await run_in_threadpool(
             build, group_id, await read_draft(request, _Test)
+        )
+
+    @router.post("/{group_id}/register-parser")
+    async def register(group_id: _GroupId, request: Request) -> JSONResponse:
+        """Approve the exact tested version and archive it inactive."""
+        return await run_in_threadpool(
+            build, group_id, await read_draft(request, _Register)
         )
 
     @router.get("/{group_id}/samples", response_model=dict)

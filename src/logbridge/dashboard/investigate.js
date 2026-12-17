@@ -1,3 +1,4 @@
+import { renderRegistry } from "./registry.js";
 import {api, node, pageHeading, stateNote, unknown} from "./ui.js";
 
 const formats = {
@@ -82,7 +83,10 @@ function codeBlock(value) {
 export async function renderParsers(container, signal) {
     const grid = node("div", "parser-grid");
     grid.append(stateNote("Loading parsers…"));
-    container.replaceChildren(pageHeading("Parsers", "Registered parsers and their supported log formats."), grid);
+    const registry = node("section", "panel registry");
+    container.replaceChildren(pageHeading("Parsers", "Review approved definitions and built-in formats."), registry,
+        node("h2", "panel-title builtin-heading", "Built-in parsers"), grid);
+    renderRegistry(registry, signal);
     try {
         const data = await api("/parsers", {signal});
         if (signal?.aborted) return;

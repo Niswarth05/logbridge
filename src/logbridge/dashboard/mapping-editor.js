@@ -86,12 +86,13 @@ export function editMappings(container, body, report, fields, base, signal, canc
     changed();
   });
   const check = button("Validate mappings", validate, true);
+  let registered = false;
   const generate = button("Generate parser", () => {
     const editor = [...body.children];
     configureParser(body, base, signal, report, assignments(), () => {
       body.replaceChildren(...editor);
       generate.focus();
-    });
+    }, () => { registered = true; });
   }, true);
   actions.append(bulk, reset, button("Cancel", cancel), check, generate);
   head.append(actions);
@@ -109,7 +110,7 @@ export function editMappings(container, body, report, fields, base, signal, canc
   }
 
   function dirty() {
-    return rows.some(({ select }) => !!select.value);
+    return !registered && rows.some(({ select }) => !!select.value);
   }
 
   function available() {

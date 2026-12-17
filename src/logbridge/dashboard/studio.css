@@ -192,3 +192,23 @@
   .draft-footer .button { flex: 1 1 auto; }
   .draft-form, .draft-json, .draft-preview, .draft-caption { padding: 14px; }
 }
+
+.workspace-main:has(.registry) { container-type: inline-size; }
+.registry, .registry-review { overflow-wrap: anywhere; }
+.registry .panel-heading { flex-wrap: wrap; gap: 12px; }
+.builtin-heading { margin-block: 26px 12px; }
+.registry-identity { display: grid; gap: 4px; }
+.registry-identity code, .registry-details code, .registry-digest { font-size: 12px; overflow-wrap: anywhere; }
+.registry-digest { display: block; max-width: 64ch; }
+.registry .studio-cell .registry-digest { max-width: 24ch; }
+.registry-details { display: grid; grid-template-columns: minmax(110px, 18%) minmax(0, 1fr); gap: 9px 16px; margin: 0; font-size: 13px; line-height: 1.55; }
+.registry-details dt { color: var(--muted); font-weight: 600; }
+.registry-details dd { margin: 0; white-space: pre-wrap; }
+.registry-result { color: var(--green-dark); font-weight: 600; font-size: 13px; }
+.registry-change { max-height: 360px; overflow: auto; white-space: pre-wrap; margin: 0; font-size: 12px; }
+.registry-review textarea { font: inherit; font-weight: 400; padding: 9px; resize: vertical; border: 1px solid var(--border); border-radius: var(--radius); }
+@container (max-width: 650px) {
+  .registry-details { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .registry-details dd { margin-bottom: 7px; }
+  .registry .panel-heading { align-items: flex-start; }
+}
