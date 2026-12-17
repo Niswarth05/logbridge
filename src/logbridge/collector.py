@@ -26,6 +26,8 @@ from logbridge.parsers.registry import (
     UnrecognizedFormat,
     record_parser,
 )
+from logbridge.registry_runtime import snapshot
+from logbridge.registry_state import RegistryError
 from logbridge.unknown_storage import RetentionPolicy, UnknownStore
 
 DEFAULT_HOST = "127.0.0.1"
@@ -183,10 +185,61 @@ def _parse_message(payload: bytes, parse_record: Callable[[str], Event]) -> Even
     return event if parse_input == raw else replace(event, raw_log=raw)
 
 
+class _LiveSelection:
+    """Swap complete selections on the writer thread. Never parse through a failed refresh."""
+
+    def __init__(
+        self,
+        db: sqlite3.Connection,
+        base: ParserRegistry,
+        name: str,
+        session: CollectionSession,
+    ):
+        self.db = db
+        self.base = dict(base)
+        self.name = name
+        self.session = session
+        self.parse: Callable[[str], Event] | None = None
+        self.data_version = None
+        self.refresh(initial=True)
+
+    def refresh(self, *, initial: bool = False) -> None:
+        try:
+            # Other connections change data_version. This writer's own event writes do not.
+            version = self.db.execute("PRAGMA data_version").fetchone()[0]
+            if version == self.data_version and self.parse is not None:
+                return
+            with self.db:
+                self.db.execute("BEGIN")
+                current = snapshot(self.db, self.base)
+            if self.name != "auto" and self.name not in current.parsers:
+                raise RegistryError(
+                    "inactive_parser", "Select an active parser or auto."
+                )
+            self.parse = record_parser(self.name, current.parsers)
+            self.session.registry_revision = current.revision
+            self.session.registry_error = None
+            self.data_version = version
+        except (RegistryError, sqlite3.Error) as error:
+            self.parse = None
+            self.session.registry_error = (
+                error.code
+                if isinstance(error, RegistryError)
+                else "registry_unavailable"
+            )
+            if initial:
+                raise
+
+    def __call__(self, raw: str) -> Event:
+        if self.parse is None:
+            raise _MessageError("Registry unavailable.", "registry_unavailable")
+        return self.parse(raw)
+
+
 def _process_messages(
     receive: Callable[[_Inbox, Callable[[], bool]], None],
     database: sqlite3.Connection,
-    parse_record: Callable[[str], Event],
+    parse_record: _LiveSelection,
     save_event: _SaveEvent,
     should_stop: Callable[[], bool],
     inbox: _Inbox,
@@ -212,6 +265,7 @@ def _process_messages(
     try:
         while True:
             if session.heartbeat_due():
+                parse_record.refresh()
                 inbox.flush(session)
             try:
                 message = inbox.queue.get(timeout=_POLL_SECONDS)
@@ -292,8 +346,6 @@ def _run_collection(
     address = ip_address(config.host)
     if type(config.port) is not int or not 0 <= config.port <= 65535:
         raise ValueError("port must be between 0 and 65535")
-    if config.parser_name != "auto" and config.parser_name not in registry:
-        raise ValueError("select a registered parser or auto")
     if config.retention is not None and config.parser_name != "auto":
         raise ValueError("unknown retention requires automatic parser selection")
     if (
@@ -304,7 +356,6 @@ def _run_collection(
     if type(config.queue_capacity) is not int or config.queue_capacity < 1:
         raise ValueError("queue capacity must be a positive integer")
 
-    parse_record = record_parser(config.parser_name, registry)
     stats = CollectorStats()
     inbox = _Inbox(config.queue_capacity, stats)
     family = socket.AF_INET6 if address.version == 6 else socket.AF_INET
@@ -331,6 +382,10 @@ def _run_collection(
                     session = CollectionSession(
                         connection, transport, bound[0], bound[1]
                     )
+                    parse_record = _LiveSelection(
+                        connection, registry, config.parser_name, session
+                    )
+                    inbox.flush(session)
                     if on_ready is not None:
                         on_ready(bound[0], bound[1])
                     _process_messages(

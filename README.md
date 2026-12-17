@@ -6,7 +6,7 @@ Version 0.3.0 adds an investigation dashboard, a local HTTP API with offline Swa
 
 Version 0.4.0 adds live UDP and TCP Syslog collection, collector sessions, observed-source monitoring, and transport provenance. [Changelog](CHANGELOG.md)
 
-Version 0.5.0.dev0 adds execution of locally approved declarative parser definitions, opt-in [unknown record retention](#retain-and-inspect-unknown-records), [offline structural analysis](#analyze-an-unknown-group), [candidate field mappings](#review-candidate-field-mappings) and an interactive [Parser Studio](#explore-unknown-groups-in-parser-studio) with in-memory mapping drafts, [declarative parser generation](#generate-and-test-a-parser) and [approval of inactive parser versions](#approve-and-inspect-a-parser-version).
+Version 0.5.0.dev0 adds execution of locally approved declarative parser definitions, opt-in [unknown record retention](#retain-and-inspect-unknown-records), [offline structural analysis](#analyze-an-unknown-group), [candidate field mappings](#review-candidate-field-mappings) and an interactive [Parser Studio](#explore-unknown-groups-in-parser-studio) with in-memory mapping drafts, [declarative parser generation](#generate-and-test-a-parser), [approval](#approve-and-inspect-a-parser-version), and [activation and rollback](#activate-switch-and-roll-back-a-parser).
 
 ## Getting started
 
@@ -386,7 +386,7 @@ After the firewall tests pass, select **Review and register**. Check the identit
 
 Check the approval box and choose **Approve and register**. LogBridge repeats the checks and saves the exact definition, approval and history together in the selected SQLite database. A restart preserves the registration. If a review expires after 15 minutes or the server restarts before approval, test again. If the samples changed, refresh the group and review the new evidence.
 
-In **Parsers → Registered custom parsers**, choose **Inspect** to review the history, verify integrity or download the JSON. Repeat the Studio workflow with the same ID and a new version such as `1.1.0`, then select **Compare versions**. Both versions remain **inactive**. Automatic parsing, browser imports and collection continue using their existing parser selection. File-based loading through `--parser-dir` remains explicit.
+In **Parsers → Registered custom parsers**, choose **Inspect** to review the history, verify integrity or download the JSON. Repeat the Studio workflow with the same ID and a new version such as `1.1.0`, then select **Compare versions**. Both versions start **inactive**. Registration alone leaves the current parser selection unchanged. File-based loading through `--parser-dir` remains explicit.
 
 Use the same database as the Studio example with the following read-only commands. Export requires a new destination file.
 
@@ -399,6 +399,30 @@ logbridge parser validate demo-firewall-1.0.0.json
 ```
 
 Approval records a local decision without authenticating a person. The checks cover bounded examples and cannot rule out future collisions. A database administrator can rewrite a definition, its digest and its audit history. See the [registry API, transaction guarantees and limitations](docs/registry.md).
+
+#### Activate, switch and roll back a parser
+
+In **Parsers**, inspect an approved version and choose **Activate**. Confirm the parser ID, versions, digest and impact. Inspect another approved version to switch, or inspect the current one to **Roll back** to its immediate predecessor. **Deactivate** removes the ID from future selection. **Activation history** lists changes by revision. The selected version survives restarts.
+
+For a CLI demonstration, use the same database and two approved versions from the walkthrough. Give `1.1.0` a different event type such as `perimeter`. Run these commands in the same shell after stopping the dashboard or set `db` to its database path. Type `yes` at each change prompt.
+
+```sh
+sample=$(mktemp)
+head -n 3 datasets/samples/advanced-discovery.txt > "$sample"
+logbridge registry activate demo-firewall 1.0.0 --db "$db"
+logbridge parse "$sample" --parser auto --db "$db"
+logbridge registry activate demo-firewall 1.1.0 --db "$db"
+logbridge parse "$sample" --parser demo-firewall --db "$db"
+logbridge registry rollback demo-firewall --db "$db"
+logbridge parse "$sample" --parser auto --db "$db"
+logbridge registry deactivate demo-firewall --db "$db"
+logbridge registry history demo-firewall --db "$db"
+logbridge parse "$sample" --parser auto --retain-unknown --db "$db"
+```
+
+With no other matching parser, the last command retains three observations and exits 1. Earlier events keep their original `parser_id`, `parser_version`, `definition_sha256` and `registry_revision`. File and browser parsing pin one selection per batch. Repeat an import preview after a registry change. UDP and TCP collectors check for changes at each heartbeat, normally about once a second. **Sources** shows each session's revision and any reload failure. Failed reloads reject incoming records until recovery.
+
+Active parsers are scoped to the selected database. CLI files without `--db` continue to use the built-ins and optional `--parser-dir` files. Duplicate IDs across sources block loading. Multiple matches in automatic mode remain ambiguous. See [confirmation, retries, collision handling and the API](docs/registry.md#activation-and-version-management).
 
 ### Import a log file from the browser
 
@@ -455,7 +479,8 @@ Use one supported UTF-8 record per message. Journal JSON, untagged SSH diagnosti
 - `src/logbridge/unknown_queries.py` prepares bounded discovery views. `src/logbridge/unknown_api.py` serves them to `dashboard/studio.js` through the local API.
 - `src/logbridge/mapping_evidence.py` counts compatible observations during opt-in analysis. `src/logbridge/candidate_mapping.py` evaluates that report and explains suggestions and unresolved fields.
 - `src/logbridge/mapping_validation.py` checks draft assignments against a fresh sample snapshot. `dashboard/mapping-editor.js` holds the current choices in memory.
-- `src/logbridge/registration.py` revalidates tested drafts for explicit approval. `registry_storage.py` stores inactive versions and audit history. `registry_api.py` serves inspection and verified downloads.
+- `src/logbridge/registration.py` revalidates tested drafts for explicit approval. `registry_storage.py` stores immutable versions and approval history. `registry_api.py` serves inspection, downloads and confirmed changes.
+- `src/logbridge/activation.py` manages version transitions. `registry_state.py` reads their history. `registry_runtime.py` builds validated parser snapshots.
 - `src/logbridge/parser_generation.py` builds schema v1 drafts. `parser_testing.py` checks real parser outputs against source positions and unrelated controls. `dashboard/parser-draft.js` handles local review, preview and export.
 - `src/logbridge/search.py` provides reusable read-only event filters and pagination.
 - `src/logbridge/api.py` exposes the optional local HTTP API.

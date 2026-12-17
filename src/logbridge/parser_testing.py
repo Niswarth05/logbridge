@@ -17,7 +17,7 @@ from logbridge.records import record_body
 from logbridge.unknown_analysis import column_values
 
 # Small, packaged negative controls, including one example per built-in format.
-_CONTROLS = (
+DETECTION_CONTROLS = (
     "[UFW BLOCK] SRC=192.0.2.4 DST=198.51.100.1 PROTO=UDP SPT=5000 DPT=53",
     "sshd[123]: Accepted publickey for example from 192.0.2.4 port 5000 ssh2",
     '192.0.2.25 - - [05/Dec/2026:16:04:56 +0530] "GET / HTTP/1.1" 200 5 "-" "Synthetic"',
@@ -136,13 +136,13 @@ def run_parser_tests(
         if i == preview_index:
             result["preview"] = event.to_dict()
 
-    controls = _CONTROLS + tuple(unrelated[:32])
+    controls = DETECTION_CONTROLS + tuple(unrelated[:32])
     matches = [raw for raw in controls if parser.detect(raw)]
     for raw in matches:
         collisions.update(p.parser_id for p in others if p.detect(raw))
     result.update(
-        synthetic_checked=len(_CONTROLS),
-        other_groups_checked=len(controls) - len(_CONTROLS),
+        synthetic_checked=len(DETECTION_CONTROLS),
+        other_groups_checked=len(controls) - len(DETECTION_CONTROLS),
         potential_false_positives=len(matches),
         parser_collisions=sorted(collisions),
     )

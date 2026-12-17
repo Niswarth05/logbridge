@@ -10,6 +10,7 @@ const diagnosticLabels = {
   invalid_utf8: "Invalid UTF-8",
   invalid_message: "Invalid message",
   invalid_priority: "Invalid Syslog priority",
+  registry_unavailable: "Parser registry unavailable",
   parser_rejected: "Malformed or unsupported record",
   oversized_datagram: "Oversized datagram",
   invalid_frame: "Malformed frame",
@@ -166,6 +167,8 @@ function sessionRow(session) {
   badge.dataset.sessionStatus = status;
   const state = node("div", "collection-session-status");
   state.append(badge);
+  if (session.registry_revision != null) state.append(node("span", "panel-description", "Registry r" + session.registry_revision));
+  if (session.registry_error) state.append(node("span", "panel-description", "Reload failed · " + diagnostic(session.registry_error)));
   if (session.failure_code) state.append(node("span", "panel-description", diagnostic(session.failure_code)));
   const host = String(session.listen_host).includes(":") ? "[" + session.listen_host + "]" : session.listen_host;
   const transport = String(session.transport).toUpperCase();

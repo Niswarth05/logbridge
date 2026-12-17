@@ -1,3 +1,4 @@
+import { activationStatus, changeButtons, collectorStatus, showHistory } from "./activation.js";
 import { api, node, stateNote } from "./ui.js";
 import { button, sectionHeader, table } from "./studio-ui.js";
 
@@ -115,7 +116,7 @@ function differences(left, right) {
 }
 
 export function renderRegistry(host, signal) {
-  async function load(path, render) {
+  async function load(path, render, recovery) {
     host.replaceChildren(stateNote("Loading registered parsers…"));
     try {
       const result = await api(path, { signal });
@@ -123,26 +124,27 @@ export function renderRegistry(host, signal) {
     } catch (error) {
       if (!signal.aborted) host.replaceChildren(stateNote(error.status ? error.message : "Registry unavailable. Retry the request.", "error"),
         button("Return to registry", () => list()));
+      if (!signal.aborted && recovery && error.code === "integrity_mismatch") recovery();
     }
   }
 
   function compare(current, other) {
     load(versionPath(other), (target) => {
-      const header = sectionHeader("Compare versions", current.parser_id + " · Changed settings only · Both inactive");
+      const header = sectionHeader("Compare versions", current.parser_id + " · Changed settings only · " + (target.active_version ? "Active " + target.active_version : "Inactive"));
       header.append(button("Back to version", () => inspect(current)));
       host.replaceChildren(header, differences(current, target));
     });
   }
 
-  function inspect(item) {
+  function inspect(item, receipt) {
     load(versionPath(item), (data) => {
-      const header = sectionHeader(data.name, data.parser_id + " · " + data.version + " · Approved · Inactive");
+      const header = sectionHeader(data.name, data.parser_id + " · " + data.version + " · Approved · Registry revision " + data.registry_revision);
       header.append(button("All registered parsers", () => list()));
       const tools = node("div", "draft-footer");
       const download = node("a", "button", "Download JSON");
       download.href = "/api/v1" + versionPath(data) + "/export";
       download.download = data.parser_id + "-" + data.version + ".json";
-      const verification = node("span", "registry-result");
+      const verification = node("span", "registry-result", "Definition checked");
       verification.setAttribute("role", "status");
       const verify = button("Verify integrity", async () => {
         verify.disabled = true;
@@ -154,16 +156,30 @@ export function renderRegistry(host, signal) {
         } catch { verification.textContent = "Verification unavailable. Retry."; }
         finally { verify.disabled = false; }
       });
-      tools.append(verify, download, button("Compare versions", () => list(0, data)), verification);
+      tools.append(verify, download, button("Compare versions", () => list(0, data)),
+        button("Activation history", () => showHistory(host, data, load, () => inspect(data))), verification);
+      const state = node("div", "registry-state");
+      state.append(activationStatus(data), changeButtons(data, signal, saved =>
+        inspect({ ...data, version: saved.target_version ?? data.version }, saved)));
+      if (receipt) {
+        const note = node("span", "registry-result", "Saved revision " + receipt.revision);
+        note.setAttribute("role", "status");
+        state.append(note);
+      }
       const content = node("div", "draft-form");
-      content.append(details([["SHA-256", digest(data)], ["Origin", "Parser Studio · Schema v" + data.schema_version],
+      content.append(details([["Active version", data.active_version || "None"], ["SHA-256", digest(data)], ["Origin", "Parser Studio · Schema v" + data.schema_version],
         ["Source group", node("code", "", data.group_id)], ["Sample revision", node("code", "", data.revision)],
         ["Approval notes", data.notes || "None"], ["Warnings acknowledged", data.test_summary.warnings.length ? (data.warnings_acknowledged ? "Yes" : "No") : "None required"]]),
       evidence(data.test_summary), node("h3", "panel-title", "Registration history"));
       const json = node("details", "draft-json");
       json.append(node("summary", "", "Registered definition JSON"), node("pre", "code-block", JSON.stringify(data.definition, null, 2)));
-      host.replaceChildren(header, tools, content, table("Registration history", ["UTC time", "Action", "Result"],
+      host.replaceChildren(header, state, tools, collectorStatus(data.registry_revision, signal), content, table("Registration history", ["UTC time", "Action", "Result"],
         data.history.map(entry => [entry.occurred_at, entry.action, entry.result])), json);
+      header.querySelector("h2").tabIndex = -1;
+      header.querySelector("h2").focus();
+    }, () => {
+      if (item.active && item.active_version === item.version) host.append(changeButtons(item, signal, () => list()));
+      host.append(button("Activation history", () => showHistory(host, item, load, () => list())));
     });
   }
 
@@ -172,7 +188,7 @@ export function renderRegistry(host, signal) {
     if (current) params.set("parser_id", current.parser_id);
     load("/registry?" + params, (page) => {
       const header = current ? sectionHeader("Compare with " + current.version, current.parser_id + " · Choose another version") :
-        sectionHeader("Registered custom parsers", page.total + " saved versions · Inactive versions do not participate in detection.");
+        sectionHeader("Registered custom parsers", page.total + " saved versions · Registry revision " + page.registry_revision);
       if (current) header.append(button("Back to version", () => inspect(current)));
       host.replaceChildren(header);
       if (!page.total) {
@@ -180,9 +196,10 @@ export function renderRegistry(host, signal) {
         return;
       }
       host.append(table("Registered versions", ["Parser / version", "Status", "Registered (UTC)", "SHA-256", "Tests", "Review"],
-        page.parsers.map(item => [identity(item), "Approved · Inactive", item.registered_at.slice(0, 10), digest(item),
+        page.parsers.map(item => [identity(item), activationStatus(item), item.registered_at.slice(0, 10), digest(item),
           score(item.test_summary), !current ? button("Inspect", () => inspect(item)) :
             current.version === item.version ? "Selected" : button("Compare", () => compare(current, item))])));
+      if (!current) host.append(collectorStatus(page.registry_revision, signal));
       if (page.total > page.limit) {
         const footer = node("div", "draft-footer");
         const prev = button("Previous", () => list(offset - page.limit, current));

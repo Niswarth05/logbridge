@@ -65,6 +65,17 @@ def initialize_monitor_tables(connection: sqlite3.Connection) -> None:
     """Add monitoring tables within the caller's SQLite transaction."""
     for statement in _SCHEMA:
         connection.execute(statement)
+    columns = {
+        row[1] for row in connection.execute("PRAGMA table_info(collector_sessions)")
+    }
+    if "registry_revision" not in columns:
+        connection.execute(
+            "ALTER TABLE collector_sessions ADD COLUMN registry_revision INTEGER"
+        )
+    if "registry_error" not in columns:
+        connection.execute(
+            "ALTER TABLE collector_sessions ADD COLUMN registry_error TEXT"
+        )
 
 
 def _record_diagnostics(
@@ -100,6 +111,8 @@ class CollectionSession:
         failure_code: str | None = None,
     ) -> None:
         self._connection = connection
+        self.registry_revision: int | None = None
+        self.registry_error: str | None = None
         self.session_id = str(uuid4())
         now = _utc_now()
         with connection:
@@ -146,7 +159,7 @@ class CollectionSession:
                 """UPDATE collector_sessions SET
                     heartbeat_at = ?, ended_at = ?, received = ?, accepted = ?,
                     rejected = ?, dropped = ?, active_connections = ?, status = ?,
-                    failure_code = ? WHERE session_id = ?""",
+                    failure_code = ?,registry_revision=?,registry_error=? WHERE session_id = ?""",
                 (
                     now,
                     ended_at,
@@ -157,6 +170,8 @@ class CollectionSession:
                     active_connections,
                     status,
                     failure_code,
+                    self.registry_revision,
+                    self.registry_error,
                     self.session_id,
                 ),
             )

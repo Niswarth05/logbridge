@@ -257,9 +257,18 @@ def list_sessions(
         total = connection.execute(
             "SELECT COUNT(*) FROM collector_sessions"
         ).fetchone()[0]
+        columns = {
+            row[1]
+            for row in connection.execute("PRAGMA table_info(collector_sessions)")
+        }
+        registry = (
+            "registry_revision,registry_error"
+            if {"registry_revision", "registry_error"} <= columns
+            else "NULL AS registry_revision,NULL AS registry_error"
+        )
         rows = connection.execute(
             f"""
-            SELECT session_id, transport, listen_host, listen_port, started_at, heartbeat_at,
+            SELECT {registry},session_id, transport, listen_host, listen_port, started_at, heartbeat_at,
                    ended_at, received, accepted, rejected, dropped, active_connections,
                    failure_code, {_EFFECTIVE_STATUS} AS status
             FROM collector_sessions ORDER BY started_at DESC, session_id ASC LIMIT ? OFFSET ?

@@ -14,7 +14,6 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
 
 from logbridge.imports import ImportFailure, ImportService
-from logbridge.parsers.registry import PARSERS
 
 DEFAULT_UPLOAD_LIMIT = 10 * 1024 * 1024
 _UPLOAD_LIMIT_ENV = "LOGBRIDGE_UPLOAD_LIMIT_BYTES"
@@ -34,6 +33,13 @@ def upload_limit_from_environment() -> int:
             f"{_UPLOAD_LIMIT_ENV} must be between 1 and {DEFAULT_UPLOAD_LIMIT}"
         )
     return int(value)
+
+
+def unique_keys(pairs: list[tuple]) -> dict:
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("Duplicate property.")
+    return obj
 
 
 def _single_header(request: Request, name: str) -> str:
@@ -140,10 +146,6 @@ def import_routes(service: ImportService, upload_limit: int, token: str) -> APIR
     )
     async def preview(request: Request, parser: str = "auto") -> JSONResponse:
         _validate_mutation(request, token)
-        if parser != "auto" and parser not in PARSERS:
-            raise ImportFailure(
-                422, "invalid_parser", "Select a registered parser or auto."
-            )
         if _media_type(request) not in {"text/plain", "application/octet-stream"}:
             raise ImportFailure(
                 415, "unsupported_media_type", "Upload a UTF-8 text log file."

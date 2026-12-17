@@ -46,6 +46,8 @@ class Event:
     response_body_bytes: int | None = None
     referer: str | None = None
     user_agent: str | None = None
+    definition_sha256: str | None = None
+    registry_revision: int | None = None
 
     def __post_init__(self) -> None:
         """Validate core invariants and take an immutable source-field snapshot."""
@@ -62,6 +64,18 @@ class Event:
                 raise ValueError(f"{name} must be nonempty text")
         if not isinstance(self.event_id, UUID):
             raise ValueError("event_id must be a UUID")
+
+        if self.registry_revision is not None or self.definition_sha256 is not None:
+            if (
+                type(self.registry_revision) is not int
+                or self.registry_revision < 1
+                or not isinstance(self.definition_sha256, str)
+                or len(self.definition_sha256) != 64
+                or any(c not in "0123456789abcdef" for c in self.definition_sha256)
+            ):
+                raise ValueError(
+                    "Registered parser provenance requires a SHA-256 digest and positive revision"
+                )
 
         for name in ("source_ip", "destination_ip"):
             address = getattr(self, name)
@@ -138,6 +152,8 @@ class Event:
             "response_body_bytes",
             "referer",
             "user_agent",
+            "definition_sha256",
+            "registry_revision",
         ):
             value = getattr(self, name)
             if value is not None:

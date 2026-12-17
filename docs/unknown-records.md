@@ -4,7 +4,7 @@ LogBridge 0.5.0.dev0 can keep a bounded collection of examples for investigating
 
 ## Eligibility and diagnostics
 
-The registry checks the enabled built-ins and any definitions loaded through `--parser-dir`. Only the zero-match path can signal `UnrecognizedFormat` to the file reader or shared collector writer. Eligibility comes from that explicit result. It never depends on a parser's error message.
+The registry checks built-ins, active versions from the selected SQLite database and definitions explicitly loaded through `--parser-dir`. A failed registry reload cannot create discovery samples. Only the zero-match path can signal `UnrecognizedFormat` to the file reader or shared collector writer. Eligibility comes from that explicit result. It never depends on a parser's error message.
 
 | Input or decision | Result |
 | --- | --- |

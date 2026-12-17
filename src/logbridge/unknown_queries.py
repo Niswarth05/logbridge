@@ -9,6 +9,7 @@ from threading import Lock
 
 from logbridge.candidate_mapping import MAPPING_TARGETS, suggest_mappings
 from logbridge.parser_generation import detection_options
+from logbridge.registry_storage import has_registry
 from logbridge.storage import connect_read_only, has_events_table
 from logbridge.unknown_analysis import analyze_page
 from logbridge.unknown_storage import (
@@ -196,6 +197,13 @@ def load_draft_snapshot(
     page["revision"] = _revision([s["sample_id"] for s in page["samples"]])
     used = (
         has_events_table(db)
+        and not (
+            has_registry(db)
+            and db.execute(
+                "SELECT 1 FROM registered_parsers WHERE parser_id=? LIMIT 1",
+                (parser_id,),
+            ).fetchone()
+        )
         and db.execute(
             """SELECT 1 FROM events WHERE CASE WHEN json_valid(event_json)
            THEN json_extract(event_json,'$.parser_id') END = ? LIMIT 1""",
@@ -203,19 +211,25 @@ def load_draft_snapshot(
         ).fetchone()
         is not None
     )
-    unrelated = []
-    if controls:
-        ids = db.execute(
-            """SELECT group_id FROM unknown_groups WHERE group_id != ?
+    return page, used, unrelated_controls(db, group_id) if controls else []
+
+
+def unrelated_controls(db: sqlite3.Connection, group_id: str) -> list[str]:
+    """Use one recent example from each of at most 32 other retained groups."""
+    if not has_unknown_groups(db):
+        return []
+    ids = db.execute(
+        """SELECT group_id FROM unknown_groups WHERE group_id != ?
                           ORDER BY last_seen DESC,group_id LIMIT 32""",
-            (group_id,),
-        )
-        for row in ids:
-            sample = db.execute(
-                """SELECT raw_record FROM unknown_samples WHERE group_id=?
-                                 ORDER BY received_at DESC,sample_id LIMIT 1""",
-                (row[0],),
-            ).fetchone()
-            if sample:
-                unrelated.append(sample[0].decode("utf-8"))
-    return page, used, unrelated
+        (group_id,),
+    )
+    unrelated = []
+    for row in ids:
+        sample = db.execute(
+            """SELECT raw_record FROM unknown_samples WHERE group_id=?
+                     ORDER BY received_at DESC,sample_id LIMIT 1""",
+            (row[0],),
+        ).fetchone()
+        if sample:
+            unrelated.append(sample[0].decode("utf-8"))
+    return unrelated

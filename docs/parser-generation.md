@@ -12,11 +12,11 @@ Start with the [synthetic discovery walkthrough](../README.md#explore-unknown-gr
 | Testing | The existing declarative engine runs in memory. A pass applies only to the selected revision, tested controls and known parsers. |
 | Export | **Copy definition** and **Download JSON** transfer the draft to the local clipboard or a file. They do not change the running service. |
 | Approval and registration | After a passing test, [review and register](registry.md) explicitly to save one inactive version. |
-| Activation | Unavailable. The archive never feeds automatic detection or reprocesses events. |
+| Activation | A separate [confirmed change](registry.md#activation-and-version-management) enables an approved version for future ingestion. Historical events stay unchanged. |
 
 ### Configure and review
 
-Choose a unique lowercase parser ID such as `demo-firewall`, a display name and a parser version such as `1.0.0`. The Studio version profile accepts one to three decimal components and an optional suffix such as `-beta.1` or `+local` within 64 characters. The general [version 1 loader](parser-definitions.md) still permits other printable version strings. The server rejects reserved IDs, IDs in its registry and IDs already used in saved events. Historical ID lookup can scan the event table. Separately managed CLI directories are invisible to the server.
+Choose a unique lowercase parser ID such as `demo-firewall`, a display name and a parser version such as `1.0.0`. The Studio version profile accepts one to three decimal components and an optional suffix such as `-beta.1` or `+local` within 64 characters. The general [version 1 loader](parser-definitions.md) still permits other printable version strings. The server rejects built-in IDs and prevents a new parser from claiming an ID already used in saved events. A previously registered ID can receive additional approved versions. Historical ID lookup can scan the event table. Separately managed CLI directories are invisible to the server.
 
 Enter and confirm the category, event type and source type yourself. Independently review and confirm the detection rule. Changing either section clears its confirmation. **Generate definition** runs the server-side checks. Use **Edit configuration** to revise settings and regenerate, or **Edit mappings** to return to field decisions. Leaving the workflow discards the in-memory draft. Save any needed definition explicitly before leaving.
 

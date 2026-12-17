@@ -58,6 +58,8 @@ def studio_controls(driver, shots: Path, prefix: str):
                 "return document.documentElement.scrollWidth <= innerWidth + 1 && [...document.querySelectorAll('main .table-wrap')].every(e=>e.scrollWidth<=e.clientWidth+1)"
             ), (name, mode)
             size = driver.execute_cdp_cmd("Page.getLayoutMetrics", {})["cssContentSize"]
+            if driver.find_elements(By.CSS_SELECTOR, "dialog[open]"):
+                size = {"x": 0, "y": 0, "width": width, "height": height}
             png = driver.execute_cdp_cmd(
                 "Page.captureScreenshot",
                 {

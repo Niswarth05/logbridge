@@ -1,17 +1,20 @@
 """Exercise approval and version review across real loopback server restarts."""
 
 import json
+import socket
 import subprocess
 from hashlib import sha256
 from pathlib import Path
+from urllib.request import urlopen
 
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
+from selenium.webdriver.support.ui import Select
 
 from browser_generation import studio_controls
 
 
-def check_registry(driver, server, cli: Path, temp: Path, shots: Path):
+def check_registry(driver, server, collector, cli: Path, temp: Path, shots: Path):
     """Register synthetic versions through the UI and check exact bytes independently."""
     fixture = (
         Path(__file__).resolve().parents[1] / "datasets/samples/advanced-discovery.txt"
@@ -48,7 +51,7 @@ def check_registry(driver, server, cli: Path, temp: Path, shots: Path):
             "name": "Lab firewall" if version == "1.0.0" else "Lab perimeter firewall",
             "version": version,
             "category": "network",
-            "event_type": "firewall",
+            "event_type": "firewall" if version == "1.0.0" else "perimeter",
             "source_type": "lab",
         }.items():
             find(f'.draft-form [name="{field}"]').send_keys(value)
@@ -118,3 +121,131 @@ def check_registry(driver, server, cli: Path, temp: Path, shots: Path):
         )
         print("Verified inactive firewall", version, check["definition_sha256"])
     assert not command("parse", fixture, "--db", db, "--parser", "auto", code=1)
+
+    wait, find, click, resize, capture = studio_controls(driver, shots, "activation")
+    synthetic = temp / "lab-firewall.txt"
+    synthetic.write_bytes(fixture.read_bytes().splitlines()[0] + b"\n")
+    args = ["--db", db]
+
+    def inspect(version):
+        find(".registry tbody tr", version).find_element(By.TAG_NAME, "button").click()
+        find(".registry .panel-heading", "lab-firewall · " + version)
+
+    def confirm(label, revision, shot=None):
+        click(label)
+        find("dialog[open]", "Saved events stay unchanged")
+        if shot:
+            capture(shot)
+        find("dialog button", "Confirm").click()
+        find(".registry-result", "Saved revision " + str(revision))
+
+    def get(path):
+        with urlopen(origin + "/api/v1/" + path, timeout=4) as response:
+            return json.load(response)
+
+    def demonstrate(revision, version, kind):
+        wait.until(
+            lambda _: all(
+                s["registry_revision"] == revision and not s["registry_error"]
+                for s in get("collections/sessions")["sessions"]
+            )
+        )
+        event = json.loads(command("parse", synthetic, "--parser", "auto", *args))
+        assert event["parser_version"] == version and event["event_type"] == kind
+        assert event["registry_revision"] == revision
+        payload = synthetic.read_bytes()
+        sender.sendto(payload.rstrip(), udp)
+        stream.sendall(payload)
+        wait.until(
+            lambda _: (
+                sum(s["accepted"] for s in get("collections/sessions")["sessions"])
+                == revision * 2
+            )
+        )
+        print("CLI, TCP and UDP", revision, version, kind)
+
+    with (
+        collector(cli, db, "udp") as (_, udp),
+        collector(cli, db, "tcp") as (_, tcp),
+        socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender,
+        socket.create_connection(tcp, timeout=5) as stream,
+    ):
+        with server(cli, db) as origin:
+            driver.get(origin + "/#parsers")
+            inspect("1.0.0")
+            click("Activate")
+            find("dialog button", "Cancel").click()
+            assert get("registry/active")["registry_revision"] == 0
+            confirm("Activate", 1, "activate")
+            demonstrate(1, "1.0.0", "firewall")
+            driver.get(origin + "/#import")
+            wait.until(
+                lambda d: d.find_elements(
+                    By.CSS_SELECTOR, '#import-parser option[value="lab-firewall"]'
+                )
+            )
+
+            Select(find("#import-parser")).select_by_value("lab-firewall")
+            driver.find_element(By.ID, "import-file").send_keys(str(synthetic))
+            find("#import-preview").click()
+            find("#import-events", "lab-firewall")
+            find("#import-confirm-checkbox").click()
+            find("#import-commit").click()
+            find("#import-result", "1 event saved.")
+        with server(cli, db) as origin:
+            driver.get(origin + "/#parsers")
+            assert get("registry/active")["parsers"] == [
+                {"parser_id": "lab-firewall", "version": "1.0.0"}
+            ]
+            inspect("1.1.0")
+            confirm("Switch to", 2, "switch")
+            demonstrate(2, "1.1.0", "perimeter")
+            confirm("Roll back to", 3, "rollback")
+            demonstrate(3, "1.0.0", "firewall")
+            click("Activation history")
+            find('table[aria-label="Activation history"]', "rollback")
+            capture("history")
+            click("Back to version")
+            click("Deactivate")
+            find("dialog[open]", "Deactivate")
+            command("registry", "deactivate", "lab-firewall", *args, "--yes")
+            find("dialog button", "Confirm").click()
+            find("dialog .state-error", "Registry changed")
+            capture("validation-failure")
+            find("dialog button", "Cancel").click()
+            wait.until(
+                lambda _: all(
+                    s["registry_revision"] == 4
+                    for s in get("collections/sessions")["sessions"]
+                )
+            )
+            assert not command(
+                "parse",
+                synthetic,
+                "--parser",
+                "auto",
+                *args,
+                "--retain-unknown",
+                code=1,
+            )
+            assert get("unknown/groups")["retention"]["observations"] == 12
+            events = [
+                json.loads(line)
+                for line in command(
+                    "search", *args, "--parser", "lab-firewall"
+                ).splitlines()
+            ]
+            assert len(events) == 10
+            expected = {1: first, 2: second, 3: first}
+            for event in events:
+                assert (
+                    event["definition_sha256"]
+                    == sha256(expected[event["registry_revision"]]).hexdigest()
+                )
+                assert (
+                    get("events/" + event["event_id"] + "/verify")["status"]
+                    == "verified"
+                )
+            print(
+                "10 digested events across three revisions. Stale request rejected after CLI deactivation."
+            )

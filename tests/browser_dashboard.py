@@ -702,7 +702,12 @@ def main() -> None:
                     options.screenshots,
                 )
             check_registry(
-                driver, server, options.cli.absolute(), temp, options.screenshots
+                driver,
+                server,
+                collector,
+                options.cli.absolute(),
+                temp,
+                options.screenshots,
             )
             check_only_loopback_requests(driver)
     print(

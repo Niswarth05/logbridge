@@ -1,4 +1,4 @@
-"""Insert-only SQLite archive of human-approved, inactive parser versions."""
+"""Insert-only SQLite archive of human-approved parser versions."""
 
 import json
 import sqlite3
@@ -13,6 +13,7 @@ from logbridge.parsers.definition import (
     DefinitionError,
     parse_definition,
 )
+from logbridge.registry_state import RegistryError, active_versions, describe, revision
 from logbridge.storage import connect_read_only
 
 _SCHEMA = (
@@ -46,15 +47,6 @@ _SUMMARY = """SELECT r.parser_id,r.version,r.name,r.schema_version,r.definition_
     r.registered_at,r.origin,r.group_id,r.revision,r.test_summary,a.approved_at,
     a.approval_status,a.warnings_acknowledged FROM registered_parsers r
     JOIN parser_approvals a USING(parser_id,version)"""
-
-
-class RegistryError(ValueError):
-    """Safe registry error for local clients."""
-
-    def __init__(self, code: str, message: str, status: int = 409):
-        super().__init__(message)
-        self.code = code
-        self.status = status
 
 
 def has_registry(db: sqlite3.Connection) -> bool:
@@ -94,7 +86,10 @@ def list_registered(
     with closing(connect_read_only(path)) as db:
         db.row_factory = sqlite3.Row
         db.execute("BEGIN")
+        current = revision(db)
+        result["registry_revision"] = current
         if has_registry(db):
+            versions = active_versions(db)
             where = " WHERE r.parser_id=?" if parser_id is not None else ""
             args = (parser_id,) if parser_id is not None else ()
             result["total"] = db.execute(
@@ -106,7 +101,9 @@ def list_registered(
                 + " ORDER BY r.registered_at DESC,r.parser_id,r.version LIMIT ? OFFSET ?",
                 (*args, limit, offset),
             )
-            result["parsers"] = [_summary(row) for row in rows]
+            result["parsers"] = [
+                describe(_summary(row), versions, current) for row in rows
+            ]
     return result
 
 
@@ -190,7 +187,7 @@ def inspect_registered(path: Path, parser_id: str, version: str) -> dict:
                 key,
             )
         ]
-        return info
+        return describe(info, active_versions(db), revision(db))
 
 
 def existing_registration(
@@ -210,9 +207,10 @@ def existing_registration(
             "This parser ID and version are registered. Choose a new version.",
         )
     _checked(db, key)
-    return _summary(
+    item = _summary(
         db.execute(_SUMMARY + " WHERE r.parser_id=? AND r.version=?", key).fetchone()
     )
+    return describe(item, active_versions(db), revision(db))
 
 
 def detection_conflicts(
@@ -297,6 +295,7 @@ def insert_registration(
             )
         ],
     )
-    return _summary(
+    item = _summary(
         db.execute(_SUMMARY + " WHERE r.parser_id=? AND r.version=?", key).fetchone()
     )
+    return describe(item, active_versions(db), revision(db))

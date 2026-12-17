@@ -16,6 +16,7 @@ from uuid import uuid4
 
 from logbridge.parsers import ParseError
 from logbridge.parsers.registry import record_parser
+from logbridge.registry_runtime import load_snapshot, snapshot
 from logbridge.storage import connect_read_only, initialize_event_table, insert_events
 
 _MAX_RECORD_BYTES = 64 * 1024
@@ -74,6 +75,7 @@ class _Preview:
     rejected: int
     size: int
     expires_at: float
+    registry_revision: int
 
 
 def _has_imports(connection: sqlite3.Connection) -> bool:
@@ -180,7 +182,12 @@ class ImportService:
     ) -> dict[str, object]:
         """Parse a UTF-8 upload within the caller's reserved upload slot."""
         _validate_file(payload, filename)
-        parse_record = record_parser(parser_mode)
+        selected = load_snapshot(self._database)
+        if parser_mode != "auto" and parser_mode not in selected.parsers:
+            raise ImportFailure(
+                422, "invalid_parser", "Select an available parser or auto."
+            )
+        parse_record = record_parser(parser_mode, selected.parsers)
         records: list[_ImportEvent] = []
         diagnostics: list[dict[str, object]] = []
         sample: list[dict[str, object]] = []
@@ -240,6 +247,7 @@ class ImportService:
                 rejected,
                 size,
                 monotonic() + self._ttl_seconds,
+                selected.revision,
             )
             self._size += size
 
@@ -274,6 +282,12 @@ class ImportService:
             connection.execute("PRAGMA foreign_keys = ON")
             with connection:
                 connection.execute("BEGIN IMMEDIATE")
+                if snapshot(connection).revision != preview.registry_revision:
+                    raise ImportFailure(
+                        409,
+                        "stale_registry",
+                        "Parser selection changed. Reset and preview the file again.",
+                    )
                 initialize_event_table(connection)
                 connection.execute(_CREATE_IMPORTS)
                 connection.execute(_CREATE_ITEMS)

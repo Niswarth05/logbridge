@@ -10,7 +10,12 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
-from logbridge.import_api import _media_type, _read_body, _validate_mutation
+from logbridge.import_api import (
+    _media_type,
+    _read_body,
+    _validate_mutation,
+    unique_keys,
+)
 from logbridge.imports import ImportFailure
 from logbridge.mapping_validation import Assignment, InvalidDraft, validate_mappings
 from logbridge.parser_generation import GenerationError, ParserSettings, generate_parser
@@ -111,13 +116,6 @@ class _Test(_Reviewed):
     preview_index: int | None = Field(default=None, ge=0, lt=MAX_SAMPLES_PER_GROUP)
 
 
-def _unique_keys(pairs: list[tuple]) -> dict:
-    obj = dict(pairs)
-    if len(obj) != len(pairs):
-        raise ValueError("Duplicate property.")
-    return obj
-
-
 def unknown_routes(database: Path, token: str, upload_limit: int) -> APIRouter:
     """Bind discovery to the server database, independent of the browser import API."""
     router = APIRouter(prefix="/api/v1/unknown/groups", tags=["discovery"])
@@ -187,7 +185,7 @@ def unknown_routes(database: Path, token: str, upload_limit: int) -> APIRouter:
             if request.query_params:
                 raise ValueError
             draft = model.model_validate(
-                json.loads(body.decode("utf-8"), object_pairs_hook=_unique_keys)
+                json.loads(body.decode("utf-8"), object_pairs_hook=unique_keys)
             )
         except (ValueError, RecursionError):
             raise ImportFailure(

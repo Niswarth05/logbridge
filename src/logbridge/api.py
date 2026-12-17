@@ -294,6 +294,6 @@ def create_app(
 
     app.include_router(import_routes(service, limit, mutation_token))
     app.include_router(collection_routes(database, mutation_token))
-    app.include_router(registry_routes(database))
+    app.include_router(registry_routes(database, mutation_token, limit))
     app.include_router(unknown_routes(database, mutation_token, limit))
     return app

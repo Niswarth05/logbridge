@@ -58,11 +58,11 @@ A missing, empty, repeated, or invalid required source value rejects the record.
 
 ## Approval and resource limits
 
-- Only `--parser-dir` loads additional parsers. Put reviewed definitions in regular `.json` files directly in that directory. The CLI loads them once at startup. It rejects symlinked definition files, scans at most 256 directory entries, and loads up to 64 definitions.
+- Use `--parser-dir` for file-based definitions. Put reviewed definitions in regular `.json` files directly in that directory. The CLI loads them once at startup. It rejects symlinked definition files, scans at most 256 directory entries, and loads up to 64 definitions.
 - Each definition and declaratively parsed record is limited to 64 KiB of UTF-8. Each extraction processes up to 64 positions or tokens. The existing UDP and TCP collectors apply their own smaller default payload limit of 8 KiB.
 - Definitions can specify literals, typed field mappings, and fixed event classification. Regular-expression patterns, code, expressions, templates, and external data lookups are outside this format.
 - An explicitly selected custom parser still requires its detection conditions to match. Automatic detection rejects a record if multiple enabled parsers match and names those parsers in the diagnostic.
-- The browser Import and Parsers pages use the built-in registry. Custom records already stored by the CLI are visible through ordinary searches and the event inspector.
+- The browser Import page offers built-ins and active registered versions. The Parsers page separates built-ins from approved versions and shows their activation state. Custom records already stored by the CLI are visible through ordinary searches and the event inspector.
 
 The repository includes complete definitions, synthetic inputs, and expected normalized fields. [Synthetic examples](../datasets/samples/declarative) · [CLI examples](../README.md#use-custom-parser-definitions)
 
@@ -72,4 +72,4 @@ With `--parser auto --retain-unknown --db`, the CLI considers every enabled dete
 
 Use [read-only structural analysis](unknown-records.md#analyze-one-group) to compare retained examples. Reported positions and value shapes describe the samples only. For example, an observed `ipv4` value leaves the source and destination roles unresolved. Analysis neither creates nor loads a definition.
 
-[Parser Studio draft validation](candidate-mapping.md#validating-a-draft) checks selected roles against retained samples. A mapping draft alone lacks parser identity, event metadata and detection rules. [Generate and test a version 1 definition](parser-generation.md) after supplying those settings. Downloading a definition leaves it inactive. [Registering a tested version](registry.md) saves an immutable copy in SQLite. File-based parser loading remains independent of the archive.
+[Parser Studio draft validation](candidate-mapping.md#validating-a-draft) checks selected roles against retained samples. A mapping draft alone lacks parser identity, event metadata and detection rules. [Generate and test a version 1 definition](parser-generation.md) after supplying those settings. Downloading a definition leaves it inactive. [Registering a tested version](registry.md) saves an immutable copy in SQLite. File-based parser loading remains explicit. When a database is selected, [active registered versions](registry.md#activation-and-version-management) join the available parsers. Duplicate IDs block loading. Multiple detector matches in automatic mode reject that record as ambiguous.

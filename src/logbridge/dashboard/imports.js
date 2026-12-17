@@ -132,6 +132,16 @@ export async function renderImport(container, signal) {
     parser.append(option);
   }
   field.append(node("span", "", "Parser"), parser);
+  api("/registry/active", { signal }).then(({ parsers }) => {
+    if (signal.aborted) return;
+    for (const item of parsers) {
+      const option = node("option", "", item.parser_id + " · " + item.version);
+      option.value = item.parser_id;
+      parser.append(option);
+    }
+  }).catch(() => {
+    if (!signal.aborted) field.append(node("span", "import-note", "Active registry unavailable. Refresh before importing."));
+  });
 
   const dropzone = node("div", "import-dropzone");
   const fileInput = node("input", "import-file-input");

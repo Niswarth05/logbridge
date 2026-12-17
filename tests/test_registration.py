@@ -64,7 +64,9 @@ def studio(tmp_path, capsys):
     assert verify_event(db, event["event_id"]) == "verified"
 
 
-def draft(client, version="1.0.0", key="SPT", name="demo", weak=False):
+def draft(
+    client, version="1.0.0", key="SPT", name="demo", weak=False, event_type="example"
+):
     base = "/api/v1/unknown/groups"
     group = next(
         g for g in client.get(base).json()["groups"] if key in g["key_preview"]
@@ -83,7 +85,7 @@ def draft(client, version="1.0.0", key="SPT", name="demo", weak=False):
             "name": "Synthetic",
             "version": version,
             "category": "network",
-            "event_type": "example",
+            "event_type": event_type,
             "source_type": "lab",
             "prefix": rule["prefix"],
             "contains": [" DST=", " PROTO="] if weak else rule["contains"],

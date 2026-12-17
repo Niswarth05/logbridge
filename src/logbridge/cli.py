@@ -7,11 +7,14 @@ import sqlite3
 import sys
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import nullcontext
+from dataclasses import replace
 from datetime import UTC, datetime
 from importlib.metadata import version
 from pathlib import Path
 from typing import BinaryIO
+from uuid import uuid4
 
+from logbridge.activation import prepare_change, transition
 from logbridge.candidate_mapping import suggest_mappings
 from logbridge.collector import DEFAULT_HOST, DEFAULT_PORT, CollectorError, collect_udp
 from logbridge.event import Event
@@ -27,6 +30,8 @@ from logbridge.parsers.registry import (
     record_parser,
 )
 from logbridge.records import MAX_RECORD_BYTES
+from logbridge.registry_runtime import load_snapshot
+from logbridge.registry_state import history
 from logbridge.registry_storage import (
     RegistryError,
     export_registered,
@@ -325,12 +330,20 @@ def _parse_registry(
         registry = load_parser_registry(args.parser_dir, _PARSERS)
     except (DefinitionError, OSError) as error:
         command.error(_display(str(error)))
-    if args.parser != "auto" and args.parser not in registry:
-        choices = ", ".join((*sorted(registry), "auto"))
+    # Check explicit collector IDs before opening a writer or binding a socket.
+    # Collectors receive only the base factories and resolve active versions afresh.
+    available: ParserRegistry = registry
+    if args.db and (
+        args.command == "parse"
+        or (args.parser != "auto" and args.parser not in registry)
+    ):
+        available = load_snapshot(args.db, registry).parsers
+    if args.parser != "auto" and args.parser not in available:
+        choices = ", ".join((*sorted(available), "auto"))
         command.error(
             f"argument --parser: invalid choice: {args.parser!r} (choose from {choices})"
         )
-    return registry
+    return available if args.command == "parse" else registry
 
 
 def _retention_options(command: argparse.ArgumentParser) -> None:
@@ -447,7 +460,33 @@ def _unknown_action(args: argparse.Namespace, command: argparse.ArgumentParser) 
 
 def _registry_action(args: argparse.Namespace) -> int:
     try:
-        if args.action == "list":
+        if args.action in ("activate", "deactivate", "rollback"):
+            if args.request_id is not None and args.expected_revision is None:
+                raise RegistryError(
+                    "missing_revision", "Use --expected-revision with --request-id."
+                )
+            change = prepare_change(
+                args.db,
+                args.parser_id,
+                args.action,
+                getattr(args, "version", None),
+                args.expected_revision,
+                args.request_id if args.request_id is not None else uuid4().hex,
+            )
+            if not args.yes:
+                print(
+                    f"{args.action} {_display(change.parser_id)} {_display(change.version)} at revision {change.expected_revision}? "
+                    "This changes future parsing, including running collectors. Type yes to confirm:",
+                    file=sys.stderr,
+                )
+                if sys.stdin.readline().strip() != "yes":
+                    raise RegistryError(
+                        "cancelled", "Change cancelled. Use --yes to confirm."
+                    )
+            result = transition(args.db, replace(change, confirmed=True))
+        elif args.action == "history":
+            result = history(args.db, args.parser_id, args.limit, args.offset)
+        elif args.action == "list":
             result = list_registered(args.db, args.limit, args.offset, args.parser_id)
         elif args.action == "show":
             result = inspect_registered(args.db, args.parser_id, args.version)
@@ -468,7 +507,10 @@ def _registry_action(args: argparse.Namespace) -> int:
         print("logbridge: export destination already exists", file=sys.stderr)
         return 1
     except (sqlite3.Error, OSError):
-        print("logbridge: unable to read registry or write export", file=sys.stderr)
+        print(
+            "logbridge: registry operation failed. Check the database or export destination.",
+            file=sys.stderr,
+        )
         return 1
     print(json.dumps(result))
     return 0
@@ -574,9 +616,27 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
 
     archive = subcommands.add_parser(
-        "registry", help="inspect inactive approved parser versions"
+        "registry", help="inspect and manage approved parser versions"
     )
     actions = archive.add_subparsers(dest="action", required=True)
+    for name in ("activate", "deactivate", "rollback", "history"):
+        op = actions.add_parser(name, help=f"{name} for a registered parser")
+        op.add_argument("parser_id")
+        op.add_argument("--db", type=Path, required=True)
+        if name == "history":
+            op.add_argument("--limit", type=int, default=20)
+            op.add_argument("--offset", type=int, default=0)
+        else:
+            if name == "activate":
+                op.add_argument("version")
+            op.add_argument(
+                "--yes", action="store_true", help="confirm changes to future ingestion"
+            )
+            op.add_argument("--expected-revision", type=int)
+            op.add_argument(
+                "--request-id",
+                help="alphanumeric retry key, requires --expected-revision",
+            )
     listing = actions.add_parser("list", help="list registered versions")
     listing.add_argument("--parser-id")
     listing.add_argument("--limit", type=int, default=20)
@@ -646,8 +706,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
 
     args = parser.parse_args(argv)
+    if args.command in ("parse", "collect"):
+        try:
+            registry = _parse_registry(
+                args, parse_command if args.command == "parse" else collect_command
+            )
+        except (OSError, sqlite3.Error, RegistryError) as error:
+            return _storage_error(args.db, str(error))
     if args.command == "parse":
-        registry = _parse_registry(args, parse_command)
         bounded = (args.parser == "auto" and registry.keys() != _PARSERS.keys()) or (
             args.parser != "auto" and args.parser not in _PARSERS
         )
@@ -659,7 +725,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             retention=_retention_policy(args, parse_command),
         )
     if args.command == "collect":
-        registry = _parse_registry(args, collect_command)
         return _collect(
             args.db,
             args.transport,

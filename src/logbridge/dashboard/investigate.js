@@ -235,7 +235,7 @@ function drawEvent(body, id, event, signal) {
     const { import_provenance: provenance, transport_provenance: transport, ...storedEvent } = event;
     const json = JSON.stringify(storedEvent, null, 2);
     const {
-        event_id, raw_log, parser_id, parser_version, original_timestamp, normalized_timestamp,
+        event_id, raw_log, parser_id, parser_version, definition_sha256, registry_revision, original_timestamp, normalized_timestamp,
         processed_at, unmapped_fields, unmapped_tokens, validation_warnings, ...normalized
     } = storedEvent;
 
@@ -254,6 +254,7 @@ function drawEvent(body, id, event, signal) {
             copyActions("Copy raw log", rawLog, typeof raw_log === "string")),
         section("Event metadata", details([
             ["Parser", parser_id], ["Parser version", parser_version],
+            ...(definition_sha256 ? [["Definition SHA-256", definition_sha256], ["Registry revision", registry_revision]] : []),
             ["Original timestamp", original_timestamp], ["Normalized timestamp", normalized_timestamp],
             ["Processing timestamp", processed_at],
         ])),

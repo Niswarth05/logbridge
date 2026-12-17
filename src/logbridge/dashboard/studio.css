@@ -212,3 +212,18 @@
   .registry-details dd { margin-bottom: 7px; }
   .registry .panel-heading { align-items: flex-start; }
 }
+
+.registry-state, .registry-actions, .registry-collectors { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.registry-state, .registry-collectors { padding: 14px 18px; border-bottom: 1px solid var(--rule); }
+.registry-state .registry-identity { margin-right: auto; }
+.registry-state { background: var(--canvas); }
+.registry-collectors { border-top: 1px solid var(--rule); font-size: 13px; }
+.registry-collectors span { flex-basis: 100%; }
+.registry-collectors a { margin-left: auto; }
+.registry-identity .badge { width: fit-content; }
+.registry-dialog { color: var(--ink); background: var(--surface); border: 1px solid var(--border); padding: 6px; width: min(470px, 94vw); border-radius: 10px; overflow-wrap: anywhere; }
+.registry-dialog::backdrop { background: rgb(22 36 30 / 38%); }
+.registry-dialog .version-flow { margin: 0; padding: 12px; background: var(--green-wash); color: var(--green-dark); border-radius: var(--radius); font-size: 17px; }
+.registry-dialog .draft-status:not(:empty) { padding: 0; }
+.registry-dialog .draft-footer { padding-top: 12px; border-top: 1px solid var(--rule); }
+.registry-dialog .registry-digest { margin-top: -9px; }
