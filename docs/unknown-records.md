@@ -127,3 +127,7 @@ Send the overview's `revision` on a subsequent group request to require the same
 The Samples section starts hidden on every visit. Only an explicit reveal fetches text. The browser clears rendered samples when hidden or when the inspector changes section. Records never enter address-bar parameters or browser storage. Key names and screen captures can still be sensitive. No new collection, parser registration or event writes occur during inspection.
 
 [Generation and testing](parser-generation.md#local-api) use protected `POST /generate-parser` and `POST /test-parser` under the group path. The suggestions response includes structural detection options. Testing deliberately reveals raw content only when a specific preview index is requested. It reads one representative from up to 32 other groups for overlap checks without returning their contents.
+
+## Historical samples
+
+[Reprocess samples](reprocessing.md) operates only on currently retained IDs. It checks the original byte digests separately from the discovery revision. Successful derivation preserves all observations and retention counters. Subsequent eviction leaves committed batch history and original source metadata available for inspection.

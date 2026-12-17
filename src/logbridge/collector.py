@@ -165,7 +165,8 @@ class _MessageError(ParseError):
         self.code = code
 
 
-def _parse_message(payload: bytes, parse_record: Callable[[str], Event]) -> Event:
+def parse_message(payload: bytes, parse_record: Callable[[str], Event]) -> Event:
+    """Parse a transport payload while preserving the original Syslog envelope."""
     try:
         raw = payload.decode("utf-8")
     except UnicodeDecodeError as error:
@@ -274,7 +275,7 @@ def _process_messages(
                     break
                 continue
             try:
-                event = _parse_message(message.payload, parse_record)
+                event = parse_message(message.payload, parse_record)
             except ParseError as error:
                 code = (
                     error.code

@@ -75,6 +75,7 @@ class EventQuery:
     until: str | None = None
     limit: int = 100
     offset: int = 0
+    reprocessing_batch: str | None = None
 
     def __post_init__(self) -> None:
         for field in (
@@ -94,7 +95,7 @@ class EventQuery:
             object.__setattr__(self, "protocol", self.protocol.upper())
         if self.has_warnings is not None and type(self.has_warnings) is not bool:
             raise ValueError("has_warnings must be a boolean")
-        for field in ("import_id", "collection_session"):
+        for field in ("import_id", "collection_session", "reprocessing_batch"):
             value = getattr(self, field)
             if value is not None and not (
                 isinstance(value, str)
@@ -159,6 +160,7 @@ def _where(
         )
         parameters.append(int(query.has_warnings))
     for value, table, key in (
+        (query.reprocessing_batch, "reprocessing_items", "batch_id"),
         (query.import_id, "event_import_items", "import_id"),
         (query.collection_session, "collection_event_sessions", "session_id"),
     ):

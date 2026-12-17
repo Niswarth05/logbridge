@@ -31,6 +31,9 @@ from logbridge.imports import ImportFailure, ImportService, load_import_provenan
 from logbridge.parsers.registry import PARSERS
 from logbridge.registry_api import registry_routes
 from logbridge.registry_storage import RegistryError
+from logbridge.reprocessing import ReprocessingService
+from logbridge.reprocessing_api import reprocessing_routes
+from logbridge.reprocessing_storage import provenance as reprocessing_provenance
 from logbridge.search import EventQuery, search_page
 from logbridge.statistics import event_statistics
 from logbridge.storage import load_event, verify_event
@@ -61,6 +64,7 @@ class _SearchParameters(BaseModel):
     http_status: int | None = Field(default=None, ge=100, le=599)
     action: str | None = None
     has_warnings: bool | None = None
+    reprocessing_batch: str | None = Field(default=None, min_length=1, max_length=128)
     import_id: str | None = Field(default=None, min_length=1, max_length=128)
     collection_session: str | None = Field(default=None, min_length=1, max_length=128)
     observed_ip: str | None = Field(default=None, max_length=128)
@@ -117,6 +121,7 @@ def create_app(
         )
     if not isfinite(preview_ttl) or preview_ttl <= 0:
         raise ValueError("Preview lifetime must be finite and positive.")
+    reprocessing = ReprocessingService(database, ttl_seconds=preview_ttl)
     service = ImportService(database, ttl_seconds=preview_ttl)
     mutation_token = secrets.token_urlsafe(32)
 
@@ -126,6 +131,7 @@ def create_app(
             while True:
                 await asyncio.sleep(min(preview_ttl, 30))
                 service.prune()
+                reprocessing.prune()
 
         cleanup = asyncio.create_task(prune_previews())
         try:
@@ -158,17 +164,19 @@ def create_app(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
         hosts = request.headers.getlist("host")
-        registry_request = request.scope["path"].startswith("/api/v1/registry")
+        protected_request = request.scope["path"].startswith(
+            ("/api/v1/registry", "/api/v1/reprocessing")
+        )
         if len(hosts) != 1 or not _LOCAL_HOST.fullmatch(hosts[0]):
             response = _error(400, "invalid_host", "Only local hosts are allowed.")
-        elif registry_request and (
+        elif protected_request and (
             request.headers.getlist("origin")
             not in ([], [f"{request.url.scheme}://{hosts[0]}"])
             or request.headers.getlist("sec-fetch-site")
             not in ([], ["same-origin"], ["none"])
         ):
             response = _error(
-                403, "invalid_origin", "Registry inspection requires the same origin."
+                403, "invalid_origin", "Inspection requires the same origin."
             )
         else:
             # Keep server exception logs free of traceback details and request data.
@@ -178,7 +186,9 @@ def create_app(
                 response = _error(
                     500, "internal_error", "Unable to complete the request."
                 )
-        if registry_request or request.scope["path"].startswith("/api/v1/unknown/"):
+        if protected_request or request.scope["path"].startswith(
+            ("/api/v1/unknown/", "/api/v1/events")
+        ):
             response.headers["Cache-Control"] = "no-store"
             response.headers["X-Content-Type-Options"] = "nosniff"
             response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
@@ -269,6 +279,9 @@ def create_app(
         provenance = load_import_provenance(database, event_id)
         if provenance is not None:
             event["import_provenance"] = provenance
+        historical = reprocessing_provenance(database, event_id)
+        if historical is not None:
+            event["reprocessing_provenance"] = historical
         transport = event_transport_details(database, event_id)
         if transport is not None:
             event["transport_provenance"] = transport
@@ -294,6 +307,7 @@ def create_app(
 
     app.include_router(import_routes(service, limit, mutation_token))
     app.include_router(collection_routes(database, mutation_token))
+    app.include_router(reprocessing_routes(reprocessing, mutation_token, limit))
     app.include_router(registry_routes(database, mutation_token, limit))
     app.include_router(unknown_routes(database, mutation_token, limit))
     return app

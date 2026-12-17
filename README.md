@@ -6,7 +6,7 @@ Version 0.3.0 adds an investigation dashboard, a local HTTP API with offline Swa
 
 Version 0.4.0 adds live UDP and TCP Syslog collection, collector sessions, observed-source monitoring, and transport provenance. [Changelog](CHANGELOG.md)
 
-Version 0.5.0.dev0 adds execution of locally approved declarative parser definitions, opt-in [unknown record retention](#retain-and-inspect-unknown-records), [offline structural analysis](#analyze-an-unknown-group), [candidate field mappings](#review-candidate-field-mappings) and an interactive [Parser Studio](#explore-unknown-groups-in-parser-studio) with in-memory mapping drafts, [declarative parser generation](#generate-and-test-a-parser), [approval](#approve-and-inspect-a-parser-version), and [activation and rollback](#activate-switch-and-roll-back-a-parser).
+Version 0.5.0.dev0 adds execution of locally approved declarative parser definitions, opt-in [unknown record retention](#retain-and-inspect-unknown-records), [offline structural analysis](#analyze-an-unknown-group), [candidate field mappings](#review-candidate-field-mappings) and an interactive [Parser Studio](#explore-unknown-groups-in-parser-studio) with in-memory mapping drafts, [declarative parser generation](#generate-and-test-a-parser), [approval](#approve-and-inspect-a-parser-version), [activation and rollback](#activate-switch-and-roll-back-a-parser), and [historical reprocessing](#reprocess-retained-samples).
 
 ## Getting started
 
@@ -424,6 +424,26 @@ With no other matching parser, the last command retains three observations and e
 
 Active parsers are scoped to the selected database. CLI files without `--db` continue to use the built-ins and optional `--parser-dir` files. Duplicate IDs across sources block loading. Multiple matches in automatic mode remain ambiguous. See [confirmation, retries, collision handling and the API](docs/registry.md#activation-and-version-management).
 
+#### Reprocess retained samples
+
+Activation only affects future ingestion. To derive events from retained observations, open the firewall group in **Parser Studio → Reprocess samples**, select the active parser and choose **Preview retained samples**. Check the version, digest, count unavailable through eviction and individual results. **Inspect event** reveals the original log. For a subset, uncheck samples and choose **Preview selection**.
+
+Choose **Review and save** and confirm the successful results. Use **Reprocessing history** to revisit batches and **View batch events** to search their events. The inspector shows the original observation time and the separate reprocessing time. Historical events and sample bytes stay unchanged.
+
+For a CLI example, start with the approved, inactive versions from the walkthrough. Use the group ID containing `SPT` from Parser Studio. Substitute the printed batch and event IDs in the inspection commands.
+
+```sh
+logbridge registry activate demo-firewall 1.0.0 --db "$db"
+logbridge reprocess preview GROUP_ID --parser demo-firewall --db "$db"
+logbridge reprocess confirm GROUP_ID --parser demo-firewall --parser-version 1.0.0 --db "$db"
+logbridge reprocess history --db "$db"
+logbridge reprocess show BATCH_ID --db "$db"
+logbridge search --reprocessing-batch BATCH_ID --db "$db"
+logbridge verify EVENT_ID --db "$db"
+```
+
+Each CLI confirmation shows a fresh in-memory preview. Type `yes` to save it. Add `--sample-id` once per desired sample or `--show-events` to print sensitive previews. Repeating preview with the same parser definition shows the already processed samples as skipped. Switch to `1.1.0` and review again to create additional events linked to their predecessors. This requires a separate `repeat` acknowledgement. [API requests, retention limits, retries and transaction guarantees](docs/reprocessing.md)
+
 ### Import a log file from the browser
 
 Start LogBridge with `logbridge serve --db events.sqlite3`. Open **Import** in the sidebar and drop or choose `datasets/samples/mixed.log`. Leave the parser on **Automatic detection** and select **Preview file**. The synthetic sample shows five input records, four valid events, and a diagnostic for line 2. The warning count is the sum of validation warnings across valid events.
@@ -480,6 +500,7 @@ Use one supported UTF-8 record per message. Journal JSON, untagged SSH diagnosti
 - `src/logbridge/mapping_evidence.py` counts compatible observations during opt-in analysis. `src/logbridge/candidate_mapping.py` evaluates that report and explains suggestions and unresolved fields.
 - `src/logbridge/mapping_validation.py` checks draft assignments against a fresh sample snapshot. `dashboard/mapping-editor.js` holds the current choices in memory.
 - `src/logbridge/registration.py` revalidates tested drafts for explicit approval. `registry_storage.py` stores immutable versions and approval history. `registry_api.py` serves inspection, downloads and confirmed changes.
+- `src/logbridge/reprocessing.py` previews retained observations. `reprocessing_storage.py` saves derived events and history atomically. `reprocessing_api.py` exposes protected review operations.
 - `src/logbridge/activation.py` manages version transitions. `registry_state.py` reads their history. `registry_runtime.py` builds validated parser snapshots.
 - `src/logbridge/parser_generation.py` builds schema v1 drafts. `parser_testing.py` checks real parser outputs against source positions and unrelated controls. `dashboard/parser-draft.js` handles local review, preview and export.
 - `src/logbridge/search.py` provides reusable read-only event filters and pagination.

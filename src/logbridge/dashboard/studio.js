@@ -1,9 +1,10 @@
+import { renderHistory, renderReprocessing } from "./reprocessing.js";
 import { editMappings } from "./mapping-editor.js";
 import { button, sectionHeader, table, types } from "./studio-ui.js";
 import { api, node, pageHeading, stateNote } from "./ui.js";
 
 const endpoint = "/unknown/groups";
-const sections = ["Overview", "Samples", "Structure", "Suggested mappings"];
+const sections = ["Overview", "Samples", "Structure", "Suggested mappings", "Reprocess samples"];
 const evidenceNames = {
   valid_ip: "Valid IP addresses", valid_port: "Valid ports", valid_http_status: "Valid HTTP codes",
   recognized_protocol: "Recognized protocols", recognized_action: "Recognized actions",
@@ -244,6 +245,7 @@ function inspect(container, group, signal) {
     request = controller;
     for (const tab of nav.children) tab.setAttribute("aria-pressed", String(tab.textContent === name));
     body.replaceChildren();
+    if (name === "Reprocess samples") return renderReprocessing(body, group, controller.signal);
     if (name === "Overview") return body.append(...overview(group));
     if (name === "Samples" && offset === null) {
       const prompt = node("div", "studio-prompt");
@@ -280,6 +282,7 @@ function inspect(container, group, signal) {
 }
 
 export async function renderStudio(container, params, signal) {
+  if (params.has("history")) return renderHistory(container, params, signal);
   const groupId = params.get("group");
   const filters = new URLSearchParams();
   const query = params.get("q");
@@ -294,6 +297,9 @@ export async function renderStudio(container, params, signal) {
   const heading = pageHeading(groupId ? "Group " + shortId(groupId) : "Parser Studio");
   heading.classList.add("studio-view");
   if (!groupId) heading.append(node("p", "page-description", "Explore unfamiliar log formats and review field mappings."));
+  const history = node("a", "studio-history", "Reprocessing history");
+  history.href = "#studio?history=1";
+  heading.append(history);
   container.append(heading);
   const pending = stateNote(groupId ? "Loading group…" : "Loading unknown groups…");
   container.append(pending);

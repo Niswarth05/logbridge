@@ -216,8 +216,8 @@ function section(title, ...children) {
     return element;
 }
 
-function details(fields) {
-    const list = node("dl", "detail-grid");
+function details(fields, style = "") {
+    const list = node("dl", style ? "detail-grid " + style : "detail-grid");
     for (const [key, value] of fields) {
         const item = node("div");
         item.append(
@@ -232,7 +232,8 @@ function details(fields) {
 function drawEvent(body, id, event, signal) {
     const eventId = String(event.event_id ?? id);
     const rawLog = typeof event.raw_log === "string" ? event.raw_log : "";
-    const { import_provenance: provenance, transport_provenance: transport, ...storedEvent } = event;
+    const { import_provenance: provenance, transport_provenance: transport,
+        reprocessing_provenance: historical, ...storedEvent } = event;
     const json = JSON.stringify(storedEvent, null, 2);
     const {
         event_id, raw_log, parser_id, parser_version, definition_sha256, registry_revision, original_timestamp, normalized_timestamp,
@@ -258,6 +259,19 @@ function drawEvent(body, id, event, signal) {
             ["Original timestamp", original_timestamp], ["Normalized timestamp", normalized_timestamp],
             ["Processing timestamp", processed_at],
         ])),
+        ...(historical ? [section("Reprocessing provenance", details([
+            ["Batch ID", historical.batch_id], ["Reprocessed at (UTC)", historical.reprocessed_at],
+            ["Observed at (UTC)", historical.received_at], ["Original source", historical.source_type],
+            ...(historical.source_type === "file" ? [
+                ["Filename", historical.filename], ["Line", historical.line_number],
+            ] : [
+                ["Observed peer IP", historical.sender_ip], ["Peer port", historical.sender_port],
+                ["Transport", historical.transport], ["Collection session", historical.session_id],
+            ]),
+            ["Sample ID", historical.sample_id], ["Group ID", historical.group_id],
+            ["Original SHA-256", historical.original_sha256],
+            ...(historical.previous_event_id ? [["Previous event", historical.previous_event_id]] : []),
+        ], "batch-source"), node("p", "panel-description", "Event verification covers the saved JSON. Observation details are separate."))] : []),
         ...(provenance ? [section("Import provenance", details([
             ["Import ID", provenance.import_id],
             ["Original filename", provenance.filename],

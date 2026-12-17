@@ -44,7 +44,8 @@
 .studio-evidence { margin-top: 4px; color: var(--green); }
 .studio-nav {
   display: flex;
-  gap: 20px;
+  flex-wrap: wrap;
+  gap: 4px 20px;
   margin-bottom: 20px;
   border-bottom: 1px solid var(--border);
 }
@@ -227,3 +228,14 @@
 .registry-dialog .draft-status:not(:empty) { padding: 0; }
 .registry-dialog .draft-footer { padding-top: 12px; border-top: 1px solid var(--rule); }
 .registry-dialog .registry-digest { margin-top: -9px; }
+
+.studio-history { display: inline-block; margin-top: 10px; font-size: 14px; font-weight: 610; }
+.batch-controls { border-bottom: 1px solid var(--rule); }
+.batch-controls select { width: auto; flex: 1 1 220px; max-width: min(380px, 100%); min-width: 0; }
+.batch-identity { padding: 16px 18px 0; }
+.batch-count { border-bottom: 1px solid var(--rule); }
+.studio-inspection .panel-heading { flex-wrap: wrap; gap: 10px; }
+.studio-inspection .draft-status pre { margin-top: 8px; max-height: 380px; overflow: auto; }
+@media (max-width: 620px) {
+  .detail-grid.batch-source { grid-template-columns: minmax(0, 1fr); }
+}

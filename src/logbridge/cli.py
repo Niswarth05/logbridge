@@ -39,6 +39,8 @@ from logbridge.registry_storage import (
     list_registered,
     verify_registered,
 )
+from logbridge.reprocessing import ReprocessingService
+from logbridge.reprocessing_storage import batch_detail, list_batches
 from logbridge.search import EventQuery, count_events, search_events
 from logbridge.storage import (
     insert_event,
@@ -516,6 +518,59 @@ def _registry_action(args: argparse.Namespace) -> int:
     return 0
 
 
+def _reprocess(args: argparse.Namespace) -> int:
+    """Confirm only a freshly displayed, process-local preview."""
+    try:
+        if args.operation == "history":
+            result = list_batches(args.db, args.group_id, args.limit, args.offset)
+        elif args.operation == "show":
+            result = batch_detail(args.db, args.batch_id)
+        else:
+            service = ReprocessingService(args.db)
+            result = service.preview(
+                args.group_id,
+                args.parser,
+                parser_version=args.parser_version,
+                sample_ids=args.sample_id,
+            )
+            if args.show_events:
+                result["events"] = [
+                    service.inspect(result["batch_id"], row["sample_id"])
+                    for row in result["samples"]
+                    if row["event_id"]
+                ]
+            if args.operation == "confirm" and not result["successful"]:
+                print("No new events to save. No batch committed.", file=sys.stderr)
+            elif args.operation == "confirm":
+                print(json.dumps(result, indent=2), file=sys.stderr)
+                print(
+                    "Save these successful events? Type yes to confirm.",
+                    file=sys.stderr,
+                )
+                if sys.stdin.readline().strip() != "yes":
+                    print("Cancelled. No changes saved.", file=sys.stderr)
+                    return 1
+                repeat = bool(result["repeat_count"])
+                if repeat:
+                    print(
+                        "Some observations already have events. Type repeat to create additional events.",
+                        file=sys.stderr,
+                    )
+                    if sys.stdin.readline().strip() != "repeat":
+                        print("Cancelled. No changes saved.", file=sys.stderr)
+                        return 1
+                result = service.confirm(
+                    result["batch_id"], confirmed=True, allow_repeat=repeat
+                )
+        print(json.dumps(result))
+        return 0
+    except RegistryError as error:
+        print(f"logbridge: {error}", file=sys.stderr)
+    except (sqlite3.Error, OSError):
+        print("logbridge: reprocessing failed. Check the database.", file=sys.stderr)
+    return 1
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run LogBridge and return an exit status."""
     parser = argparse.ArgumentParser(
@@ -654,6 +709,44 @@ def main(argv: Sequence[str] | None = None) -> int:
         if name == "export":
             action.add_argument("--output", type=Path, required=True)
 
+    reprocess = subcommands.add_parser(
+        "reprocess", help="review and derive events from retained samples"
+    )
+    operations = reprocess.add_subparsers(dest="operation", required=True)
+    for name in ("preview", "confirm", "history", "show"):
+        op = operations.add_parser(
+            name,
+            help={
+                "preview": "review without saving",
+                "confirm": "preview and interactively confirm",
+                "history": "list committed batches",
+                "show": "inspect a saved batch",
+            }[name],
+        )
+        op.add_argument("--db", type=Path, required=True)
+        if name in ("preview", "confirm"):
+            op.add_argument("group_id")
+            op.add_argument(
+                "--parser", required=True, help="active registered parser ID"
+            )
+            op.add_argument("--parser-version", help="require this active version")
+            op.add_argument(
+                "--sample-id",
+                action="append",
+                help="select one retained ID (repeatable)",
+            )
+            op.add_argument(
+                "--show-events",
+                action="store_true",
+                help="include sensitive event previews with raw logs",
+            )
+        elif name == "history":
+            op.add_argument("--group-id")
+            op.add_argument("--limit", type=int, default=20)
+            op.add_argument("--offset", type=int, default=0)
+        else:
+            op.add_argument("batch_id")
+
     get_command = subcommands.add_parser("get", help="retrieve a stored event by ID")
     get_command.add_argument("event_id", help="ID of the stored event")
     get_command.add_argument(
@@ -674,6 +767,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     for option in (
         "--parser",
+        "--reprocessing-batch",
         "--source-ip",
         "--destination-ip",
         "--event-type",
@@ -740,6 +834,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _parser_action(args, parser_command)
     if args.command == "registry":
         return _registry_action(args)
+    if args.command == "reprocess":
+        return _reprocess(args)
     if args.command == "get":
         return _get_event(args.event_id, args.db)
     if args.command == "verify":
@@ -748,6 +844,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         try:
             query = EventQuery(
                 parser=args.parser,
+                reprocessing_batch=args.reprocessing_batch,
                 source_ip=args.source_ip,
                 destination_ip=args.destination_ip,
                 source_port=args.source_port,

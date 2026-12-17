@@ -21,7 +21,8 @@ from logbridge.unknown_storage import (
 )
 
 
-def _revision(ids: list[str]) -> str:
+def sample_revision(ids: list[str]) -> str:
+    """Identify the ordered retained sample set across Studio operations."""
     # Writers replace samples with new immutable IDs, even for identical bodies.
     return sha256("\n".join(ids).encode("utf-8")).hexdigest()
 
@@ -52,7 +53,7 @@ class DiscoveryIndex:
                ORDER BY received_at DESC, sample_id LIMIT ?""",
             (group["group_id"], MAX_SAMPLES_PER_GROUP),
         )
-        revision = _revision([row[0] for row in ids])
+        revision = sample_revision([row[0] for row in ids])
         with self._lock:
             summary = self._summaries.get(revision)
         if summary is None:
@@ -86,7 +87,7 @@ def retained_group(database: Path, group_id: str) -> dict | None:
         return None
     if page["total"] != len(page["samples"]):
         raise sqlite3.DatabaseError("Invalid sample count")
-    page["revision"] = _revision([s["sample_id"] for s in page["samples"]])
+    page["revision"] = sample_revision([s["sample_id"] for s in page["samples"]])
     return page
 
 
@@ -194,7 +195,7 @@ def load_draft_snapshot(
     page = load_group_page(db, group_id, MAX_SAMPLES_PER_GROUP, 0)
     if page is None:
         return None, False, []
-    page["revision"] = _revision([s["sample_id"] for s in page["samples"]])
+    page["revision"] = sample_revision([s["sample_id"] for s in page["samples"]])
     used = (
         has_events_table(db)
         and not (

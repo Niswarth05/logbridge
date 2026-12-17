@@ -13,6 +13,7 @@ const FILTERS = [
     { name: "action", label: "Action", options: ["block", "allow"] },
     { name: "http_status", label: "HTTP status", min: 100, max: 599 },
     { name: "has_warnings", label: "Has warnings", options: ["true", "false"] },
+    { name: "reprocessing_batch", label: "Reprocessing batch" },
     { name: "import_id", label: "Import ID" },
     { name: "observed_ip", label: "Observed peer IP" },
     { name: "transport", label: "Collection transport", options: ["udp", "tcp"] },

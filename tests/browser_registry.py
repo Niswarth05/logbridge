@@ -12,6 +12,7 @@ from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.support.ui import Select
 
 from browser_generation import studio_controls
+from browser_reprocessing import check_reprocessing
 
 
 def check_registry(driver, server, collector, cli: Path, temp: Path, shots: Path):
@@ -249,3 +250,5 @@ def check_registry(driver, server, collector, cli: Path, temp: Path, shots: Path
             print(
                 "10 digested events across three revisions. Stale request rejected after CLI deactivation."
             )
+
+    check_reprocessing(driver, server, cli, db, shots)
