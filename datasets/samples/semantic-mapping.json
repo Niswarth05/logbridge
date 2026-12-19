@@ -1,0 +1,22 @@
+{
+  "description": "Synthetic Stage 7A.3 field labels. Null denotes an intentional abstention. Each case is scored once per source position.",
+  "cases": [
+    [["srcaddr=192.0.2.1 dstaddr=198.51.100.1 srcport=65535 dstport=80 protocol=6", "srcaddr=2001:db8::1 dstaddr=2001:db8::2 srcport=42 dstport=0 protocol=17"], ["source_ip","destination_ip","source_port","destination_port",null]],
+    [["sourceAddress=192.0.2.1 destination-address=192.0.2.9 sourcePort=0 destinationPort=80 transportProtocol=udp", "sourceAddress=2001:db8::1 destination-address=2001:db8::2 sourcePort=8001 destinationPort=8080 transportProtocol=tcp"], ["source_ip","destination_ip","source_port","destination_port","network_protocol"]],
+    [["source.ip=192.0.2.3 destination.ip=192.0.2.4 source.port=80 destination.port=8443 network.transport=TCP http.response.status_code=204", "source.ip=192.0.2.5 destination.ip=192.0.2.6 source.port=90 destination.port=444 network.transport=udp http.response.status_code=500"], ["source_ip","destination_ip","source_port","destination_port","network_protocol","http_status"]],
+    [["IP_SRC=192.0.2.1 ip-dst=198.51.100.1 authenticationResult=SUCCESS firewallAction=DENY", "IP_SRC=192.0.2.2 ip-dst=198.51.100.2 authenticationResult=FAILED firewallAction=permit"], ["source_ip","destination_ip","outcome","action"]],
+    [["unix_seconds=0", "unix_seconds=1700000000.000001"], ["original_timestamp"]],
+    [["timestampMs=1700000000123", "timestampMs=1700000000124"], ["original_timestamp"]],
+    [["IP=192.0.2.1 PORT=0 STATUS=200 RESULT=success event.outcome=success id.orig_h=192.0.2.4", "IP=192.0.2.2 PORT=1 STATUS=404 RESULT=failure event.outcome=failure id.orig_h=192.0.2.5"], [null,null,null,null,null,null]],
+    [["NAT_SRC_PORT=123 srcaddrBackup=192.0.2.1 src-dst-ip=192.0.2.2 pkt-srcaddr=192.0.2.3 xhttpStatus=200", "NAT_SRC_PORT=124 srcaddrBackup=192.0.2.2 src-dst-ip=192.0.2.3 pkt-srcaddr=192.0.2.4 xhttpStatus=203"], [null,null,null,null,null]],
+    [["src-ip=192.0.2.1 srcIP=192.0.2.2 dstaddr=wrong dstPort=70000", "src-ip=192.0.2.3 srcIP=192.0.2.4 dstaddr=bad dstPort=80"], [null,null,null,null]],
+    [["ts=1720000000 unix_seconds=1e8 timestamp_ms=1.234 transactionId=1700000000", "ts=1720000001 unix_seconds=2e8 timestamp_ms=1234 transactionId=1700000001"], [null,null,null,null]],
+    [["srcaddr=192.0.2.1", "srcaddr=192.0.2.1\r\n"], [null]]
+  ],
+  "optional": [
+    [["LAB seq=1 name=one srcaddr=192.0.2.1","LAB name=two seq=2","LAB seq=3 srcaddr=2001:db8::2 name=three","LAB seq=4 name=four srcaddr="], "srcaddr","source_ip"],
+    [["LAB seq=1 name=a dstPort=443","LAB seq=2 name=b dstPort=70000","LAB seq=3 name=c"],"dstPort",null],
+    [["LAB seq=1 name=a sport=1","LAB seq=1 name=a sport=1","LAB seq=2 name=b"],"sport",null],
+    [["LAB seq=1 name=a sport=1","LAB seq=2 name=b sport=2","LAB seq=3 name=c src_port=9","LAB seq=4 name=d src_port=10"],"sport",null]
+  ]
+}

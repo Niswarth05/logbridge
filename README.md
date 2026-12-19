@@ -38,7 +38,7 @@ make benchmark-real REAL_REPORT=dist/stage7a1-baseline.json
 .venv/bin/python -m benchmarks.real.native --data dist/real-data --output dist/stage7a1-native.json
 ```
 
-Set `REAL_DATA` and `REAL_REPORT` to use other local paths. Normal unit tests require no external data. The [Stage 7A.1 comparison](docs/evaluation/native-columns.md) reports the original unassisted results alongside native parsing with confirmed headers. It separates prior regression rows from additional UCI observations. The [Stage 7A.2 comparison](docs/evaluation/structural-groups.md) measures grouping, diversity, evictions and cost under identical storage limits.
+Set `REAL_DATA` and `REAL_REPORT` to use other local paths. Normal unit tests require no external data. The [Stage 7A.1 comparison](docs/evaluation/native-columns.md) reports the original unassisted results alongside native parsing with confirmed headers. It separates prior regression rows from additional UCI observations. The [Stage 7A.2 comparison](docs/evaluation/structural-groups.md) measures grouping, diversity, evictions and cost under identical storage limits. The [Stage 7A.3 evaluation](docs/evaluation/semantic-mapping.md) separates automatic, header-assisted and manual field assignments.
 
 ## Parse a UFW log file
 
@@ -199,6 +199,14 @@ logbridge unknown suggest "$group_id" --db "$db" --json
 Stage 4B extends address suggestions to source and destination ports, network protocol, firewall action, authentication outcome, HTTP status and original timestamp. Each suggestion requires an explicit label and compatible values across all distinct bodies in an inferred key-value layout. Two distinct bodies are the minimum. Duplicate records add no support. Generic labels such as `peer`, `PORT` and `STATUS` stay unresolved. Competing compatible aliases are withheld. Zero suggestions is a successful review.
 
 The version 2 result includes original keys, aggregate counts and reasons. It omits observed values. A valid time without an offset can support `original_timestamp`. Only a group where every time identifies an instant qualifies for `normalized_timestamp`. Review creates no events or parser definitions.
+
+### Review aliases and optional fields
+
+**Suggested mappings** preserves each original key and explains the matched alias. Supported examples include `srcaddr`, `destinationAddress`, `source.port`, `network.transport` and `http.response.status_code`. Values must pass the target validator. A generic `IP`, `PORT`, `STATUS` or `RESULT` still needs manual review.
+
+For fields that vary across related key-value fingerprints, inspect **Optional fields across variants** or the `families[].optional_mappings` array from `unknown analyze GROUP_ID --variants --db PATH --json`. Compare present, missing, empty and compatible counts. These rows are excluded from bulk acceptance. A family alone cannot authorize a parser. See [optional evidence](docs/candidate-mapping.md#optional-evidence).
+
+For native Zeek connections, supply the actual tab-separated `#path`, `#fields` and `#types` declarations in **Columns**. Review the endpoint roles and separately confirm Unix seconds before using `ts`. Other supported explicit unit labels include `unix_seconds` and `timestamp_ms`. Numeric size alone never establishes a time or unit. [Timestamp conversions](docs/parser-definitions.md#unix-time)
 
 Try [the synthetic discovery file](datasets/samples/advanced-discovery.txt) in a fresh database. Expect 11 unrecognized lines, exit 1 from ingestion and four groups. The loop inspects all four.
 

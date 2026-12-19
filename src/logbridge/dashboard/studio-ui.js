@@ -16,6 +16,15 @@ export function types(counts) {
   return list;
 }
 
+export function aliasNote(field) {
+  const notes = [];
+  if (field.basis === "confirmed_header") notes.push("Confirmed header");
+  if (field.alias) notes.push("Alias · " + field.alias);
+  if (field.timestamp_unit) notes.push("Unix " + field.timestamp_unit.replace("unix_", ""));
+  if (!field.target && !field.contested_target) notes.push("Manual review required");
+  return node("small", "studio-evidence", notes.join(" / "));
+}
+
 export function table(title, headings, rows) {
   const wrap = node("div", "table-wrap");
   const grid = node("table", "event-table studio-table");

@@ -44,6 +44,10 @@ export function reviewColumns(body, report, base, signal, edit) {
   confirmed.type = "checkbox";
   confirmed.required = true;
   check.append(confirmed, node("span", "", "I confirm the delimiter, column order and any supplied header names."));
+  const epoch = node("input");
+  epoch.type = "checkbox";
+  const timeChoice = node("label", "draft-check");
+  timeChoice.append(epoch, node("span", "", "I confirm that Zeek conn ts is Unix seconds, including any fractional seconds."));
   const submit = node("button", "button button-primary", "Map columns");
   submit.type = "submit";
   const feedback = node("div", "draft-status");
@@ -52,7 +56,7 @@ export function reviewColumns(body, report, base, signal, edit) {
   footer.append(check, submit);
   form.append(grid, note, choice("Column names · Optional", header),
     node("p", "panel-description", "Paste one header row or Zeek #fields with optional metadata. Only enter names safe to include in an approved definition."),
-    footer, feedback);
+    timeChoice, footer, feedback);
   const evidence = node("div");
   body.append(form, evidence);
 
@@ -71,7 +75,16 @@ export function reviewColumns(body, report, base, signal, edit) {
     evidence.append(table("Column evidence", ["Position", "Observed types", "Empty", "Support"],
       item.fields.map(f => [String(f.position), types(f.types), f.empty + " / " + f.support, String(f.support)])));
   }
+  function syncTime() {
+    epoch.checked = false;
+    timeChoice.hidden = delimiter.value !== "\t" || !header.value.includes("#path\tconn");
+    if (timeChoice.hidden) timeChoice.remove();
+    else form.insertBefore(timeChoice, footer);
+  }
+  syncTime();
+  epoch.addEventListener("change", () => { confirmed.checked = false; });
   function revise() {
+    syncTime();
     confirmed.checked = false;
     feedback.replaceChildren();
   }
@@ -83,7 +96,7 @@ export function reviewColumns(body, report, base, signal, edit) {
   form.addEventListener("submit", async event => {
     event.preventDefault();
     const positional = { delimiter: delimiter.value, header: header.value,
-      automatic: mode.value === "flow", confirmed: confirmed.checked };
+      automatic: mode.value === "flow", zeek_time: epoch.checked, confirmed: confirmed.checked };
     for (const control of form.elements) control.disabled = true;
     feedback.textContent = "Checking column evidence…";
     try {

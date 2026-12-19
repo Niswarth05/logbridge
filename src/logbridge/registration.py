@@ -41,6 +41,8 @@ def _review_data(review: Review) -> dict:
     data = asdict(review)
     if review.settings.positional is None:
         del data["settings"]["positional"]
+    elif not review.settings.positional.zeek_time:
+        del data["settings"]["positional"]["zeek_time"]
     return data
 
 

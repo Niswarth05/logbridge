@@ -145,14 +145,14 @@ def validate_mappings(
                     }
                 )
             elif target == "original_timestamp":
-                if evidence["without_timezone"]:
+                if evidence.get("without_timezone"):
                     row_warnings.append(
                         {
                             "code": "missing_timezone",
                             "message": "Some timestamps lack a time zone. Keep the original text. UTC normalization is unavailable for those samples.",
                         }
                     )
-                if evidence["unknown_local_offset"]:
+                if evidence.get("unknown_local_offset"):
                     row_warnings.append(
                         {
                             "code": "unknown_local_offset",

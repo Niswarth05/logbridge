@@ -162,7 +162,9 @@ def _detection(
     return {"prefix": prefix, "contains": sorted(contains)}
 
 
-def _mapping(item: Assignment, source: str, values: set[str]) -> dict:
+def _mapping(
+    item: Assignment, source: str, values: set[str], epoch_unit: str | None
+) -> dict:
     target = item.target
     mapping = {"source": source, "target": target, "required": True}
     if target == "original_timestamp":
@@ -173,6 +175,8 @@ def _mapping(item: Assignment, source: str, values: set[str]) -> dict:
                 item.position,
             )
         mapping["target"] = "timestamp"
+        if epoch_unit:
+            return {**mapping, "type": epoch_unit}
     if target in _TYPES:
         return {**mapping, "type": _TYPES[target]}
     if target not in _ENUMS:
@@ -284,8 +288,30 @@ def generate_parser(
                 "A bare key-value marker cannot be mapped in version 1.",
                 m.position,
             )
-        mapped.append(_mapping(m, names[m.position], {row[m.position] for row in rows}))
+        mapped.append(
+            _mapping(
+                m,
+                names[m.position],
+                {row[m.position] for row in rows},
+                report["fields"][m.position].get("epoch_unit"),
+            )
+        )
 
+    if keyed:
+        optional = page.get("optional_keys", ())
+        for key in optional:
+            boundary = key + "="
+            if (
+                detect["prefix"] == boundary
+                or separator + boundary in detect["contains"]
+            ):
+                raise GenerationError(
+                    "unsafe_detection",
+                    "Remove optional keys from the detection conditions.",
+                )
+        for mapping in mapped:
+            if mapping["source"] in optional:
+                mapping["required"] = False
     data = {
         "schema_version": 2 if schema else 1,
         "parser_id": settings.parser_id,

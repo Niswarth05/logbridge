@@ -7,6 +7,7 @@ from ipaddress import ip_address
 
 from logbridge.event import Event, IPAddress
 from logbridge.normalization import (
+    normalize_epoch,
     normalize_iso_timestamp,
     parse_network_protocol,
     parse_port,
@@ -211,7 +212,10 @@ class DeclarativeParser(Parser[_ExtractedRecord]):
 
             raw_value = values[0]
             try:
-                if mapping.type == "timestamp":
+                if mapping.type in ("unix_seconds", "unix_milliseconds"):
+                    original_timestamp = raw_value
+                    normalized_timestamp = normalize_epoch(raw_value, mapping.type)
+                elif mapping.type == "timestamp":
                     original_timestamp = raw_value
                     normalized_timestamp, timestamp_warnings = _timestamp(raw_value)
                     warnings.extend(timestamp_warnings)

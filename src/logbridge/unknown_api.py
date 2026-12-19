@@ -67,6 +67,7 @@ class _Columns(BaseModel):
     delimiter: str = Field(min_length=1, max_length=1)
     header: str = Field(max_length=8192)
     automatic: bool
+    zeek_time: bool = False
     confirmed: bool
 
     def schema(self) -> PositionSchema:
@@ -74,7 +75,9 @@ class _Columns(BaseModel):
             raise InvalidDraft(
                 "Confirm the delimiter and column names before continuing."
             )
-        return PositionSchema(self.delimiter, self.header, self.automatic)
+        return PositionSchema(
+            self.delimiter, self.header, self.automatic, self.zeek_time
+        )
 
 
 class _InspectColumns(BaseModel):

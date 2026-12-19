@@ -2,7 +2,7 @@
 
 import re
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TypeVar
 
 _SYSLOG_HEADER = re.compile(r"<[0-9]{1,3}>(?:1 )?")
@@ -131,3 +131,25 @@ def normalize_time_local(value: str) -> tuple[datetime | None, tuple[str, ...]]:
     offset = match["offset"] or ""
     iso = f"{match['year']}-{month}-{match['day']}T{match['clock']}{offset}"
     return normalize_iso_timestamp(iso)
+
+
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+_SECONDS = re.compile(r"-?(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,6})?")
+_MILLISECONDS = re.compile(r"-?(?:0|[1-9][0-9]{0,14})")
+
+
+def normalize_epoch(value: str, unit: str) -> datetime:
+    """Convert an explicitly typed Unix quantity exactly, without floats or local time."""
+    if unit == "unix_seconds" and _SECONDS.fullmatch(value):
+        whole, _, fraction = value.removeprefix("-").partition(".")
+        micros = int(whole) * 1_000_000 + int(fraction.ljust(6, "0"))
+        if value.startswith("-"):
+            micros = -micros
+    elif unit == "unix_milliseconds" and _MILLISECONDS.fullmatch(value):
+        micros = int(value) * 1000
+    else:
+        raise ValueError("Expected explicit Unix seconds or integer milliseconds.")
+    try:
+        return _EPOCH + timedelta(microseconds=micros)
+    except OverflowError as exc:
+        raise ValueError("Unix time outside the supported calendar range.") from exc

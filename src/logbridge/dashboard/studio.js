@@ -1,13 +1,13 @@
 import { renderHistory, renderReprocessing } from "./reprocessing.js";
 import { reviewColumns } from "./columns.js";
 import { editMappings } from "./mapping-editor.js";
-import { button, sectionHeader, table, types } from "./studio-ui.js";
+import { aliasNote, button, sectionHeader, table, types } from "./studio-ui.js";
 import { api, node, pageHeading, stateNote } from "./ui.js";
 
 const endpoint = "/unknown/groups";
 const sections = ["Overview", "Samples", "Structure", "Columns", "Suggested mappings", "Reprocess samples"];
 const evidenceNames = {
-  valid_ip: "Valid IP addresses", valid_port: "Valid ports", valid_http_status: "Valid HTTP codes",
+  valid_epoch: "Representable Unix times", valid_ip: "Valid IP addresses", valid_port: "Valid ports", valid_http_status: "Valid HTTP codes",
   recognized_protocol: "Recognized protocols", recognized_action: "Recognized actions",
   recognized_authentication: "Recognized outcomes", explicit_utc: "Explicit UTC",
   explicit_offset: "Explicit offsets", unknown_local_offset: "Unknown local offsets",
@@ -223,6 +223,22 @@ function decision(item) {
   return "unresolved";
 }
 
+function optionalReview(comparison) {
+  const rows = comparison.families.flatMap(family => family.optional_mappings);
+  if (!rows.length) return [];
+  return [sectionHeader("Optional fields across variants",
+    "Distinct bodies only. Empty values count as present. These candidates require individual review and are excluded from bulk acceptance."),
+    table("Optional mappings", ["Original field", "Target", "Present / total", "Missing", "Empty", "Compatible", "Explanation"],
+      rows.map(item => {
+        const explanation = node("div", "", item.rationale);
+        explanation.append(aliasNote(item));
+        if (item.normalized_timestamp_eligible !== undefined) explanation.append(node("small", "studio-evidence",
+          item.normalized_timestamp_eligible ? "UTC eligible" : "UTC unavailable"));
+        return [node("code", "", item.key), item.target || "Withheld", item.present + " / " + item.total,
+          String(item.missing), String(item.empty), String(item.compatible ?? "—"), explanation];
+      }))];
+}
+
 function mappings(report, edit) {
   const contents = [sectionHeader("Suggested mappings", report.suggested.length + " suggested · " +
     report.unresolved.length + " withheld · Based on " + report.distinct_samples + " distinct bodies")];
@@ -236,6 +252,8 @@ function mappings(report, edit) {
     ["Original field", "Observed type", "Target", "Support", "Decision", "Explanation"],
     fields.map((item) => {
       const explanation = node("div", "", item.rationale);
+      explanation.append(aliasNote(item));
+      if (item.optional) explanation.append(node("small", "studio-evidence", "Optional across variants · individual review"));
       const evidence = [];
       for (const [name, count] of Object.entries(item.evidence || {})) {
         if (name === "normalized_timestamp_eligible") evidence.push(count ? "UTC eligible" : "UTC unavailable");
@@ -306,16 +324,22 @@ function inspect(container, group, signal) {
         });
         return;
       }
+      let comparison;
+      if (name === "Structure" || name === "Suggested mappings") {
+        comparison = await api(base + "/variants?" + query, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        if (name === "Suggested mappings") {
+          const optional = new Set(comparison.families.flatMap(f => f.optional_mappings.map(item => item.key)));
+          for (const item of result.suggested) item.optional = optional.has(item.key);
+        }
+      }
       const content = name === "Samples"
         ? samples(result, () => show("Samples"), (next) => show("Samples", next))
         : name === "Structure" ? structure(result) : mappings(result, (fields) => {
           editMappings(container, body, result, fields, base, controller.signal, () => show(name));
         });
-      if (name === "Structure") {
-        const comparison = await api(base + "/variants?" + query, { signal: controller.signal });
-        if (controller.signal.aborted) return;
-        content.push(variants(comparison));
-      }
+      if (name === "Structure") content.push(variants(comparison));
+      if (name === "Suggested mappings") content.push(...optionalReview(comparison));
       body.replaceChildren(...content);
       if (name === "Samples") body.querySelector("button")?.focus();
     } catch (error) {

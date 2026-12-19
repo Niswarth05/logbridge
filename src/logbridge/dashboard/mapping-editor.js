@@ -1,6 +1,6 @@
 import { configureParser } from "./parser-draft.js";
 import { api, node } from "./ui.js";
-import { button, sectionHeader, table, types } from "./studio-ui.js";
+import { aliasNote, button, sectionHeader, table, types } from "./studio-ui.js";
 
 function rowFor(field, targets, distinct, changed) {
   const name = field.column ? "Column " + field.position + (field.key ? " · " + field.key : "")
@@ -65,6 +65,8 @@ function rowFor(field, targets, distinct, changed) {
       explanation.append(node("strong", "mapping-" + tone, issue.message));
     }
     if (!warnings.length) explanation.append(node("span", "", field.rationale));
+    explanation.append(aliasNote(field));
+    if (field.optional) explanation.append(node("strong", "", "Optional across variants. Review individually."));
   }
 
   return {
@@ -117,7 +119,7 @@ export function editMappings(container, body, report, fields, base, signal, canc
 
   function available() {
     const taken = new Set(rows.map(({ select }) => select.value));
-    return rows.filter(({ select, field }) => field.target && !select.value && !taken.has(field.target));
+    return rows.filter(({ select, field }) => field.target && !field.optional && !select.value && !taken.has(field.target));
   }
 
   function render(result, pending = false, failure = "") {

@@ -77,6 +77,33 @@ class PositionSchema:
     delimiter: str
     header: str = ""
     automatic: bool = False
+    zeek_time: bool = False
+
+    def connection_types(self, labels: tuple[str, ...]) -> bool:
+        """Require a confirmed Zeek conn declaration and correctly typed endpoint quartet."""
+        from logbridge.field_aliases import ZEEK
+
+        lines = self.header.replace("\r\n", "\n").split("\n")
+        declared = next(
+            (line.split("\t")[1:] for line in lines if line.startswith("#types\t")), []
+        )
+        types = dict(zip(labels, declared, strict=False))
+        conn = (
+            "#path\tconn" in lines
+            and types.get("proto") == "enum"
+            and all(
+                types.get(k) == ("addr" if k.endswith("_h") else "port") for k in ZEEK
+            )
+        )
+        if (
+            type(self.zeek_time) is not bool
+            or self.zeek_time
+            and (not conn or types.get("ts") != "time")
+        ):
+            raise ParseError(
+                "Unix time requires Zeek conn metadata with a typed ts column."
+            )
+        return conn
 
     def labels(self, width: int) -> tuple[str, ...]:
         """Parse pasted names or Zeek declarations without executing metadata."""

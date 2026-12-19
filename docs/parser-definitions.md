@@ -35,6 +35,7 @@ Each mapping requires `source`, `target`, and `type`. `required` defaults to `fa
 | `ip`, `ipv4`, `ipv6` | `source_ip`, `destination_ip`. `ip` accepts either family. |
 | `port` | `source_port`, `destination_port`. ASCII integer from 0 to 65535. |
 | `integer` | `http_status` from 100 to 599 or `response_body_bytes` from 0 to 2⁶³ − 1. ASCII decimal digits with an optional sign. |
+| `unix_seconds`, `unix_milliseconds` | Virtual target `timestamp`. [Exact numeric Unix time](#unix-time) in the declared unit. |
 | `timestamp` | Virtual target `timestamp`. Retains the original ISO date and time and converts it to UTC when an offset is present. A valid timestamp without an offset retains its original text and produces a warning, including when the source field is required. |
 | `boolean` | `invalid_user`. Accepts the exact strings `true` and `false` after value mapping. |
 | `string`, `enum` | `network_protocol`, `action`, `outcome`, `input_interface`, `output_interface`, `username`, `auth_method`, `http_method`, `request_target`, `http_version`, `referer`, `user_agent`. |
@@ -107,3 +108,9 @@ Use v2 for single-line CSV, TSV and pipe records with exact width, decoded cells
 - `detect.mode` accepts only `explicit` and `flow`. Explicit definitions never match automatic selection. Direct selection, testing and historical review still enforce quoting, width and required conversions. Flow mode checks both mapped IPs, both ports and a supported protocol in their exact positions before automatic selection. An additional required field may still fail after detection. Two matching detectors yield the existing ambiguity error. A different producer can share the same layout, so the reviewer must establish the roles.
 
 Use `logbridge parser validate`, `parser test`, `--parser-dir` and the existing registry workflow for either version. Only load v2 definitions on compatible LogBridge versions.
+
+## Unix time
+
+Both schemas accept an explicit time conversion. For example, a v1 mapping can use `{"source":"timestamp_ms","target":"timestamp","type":"unix_milliseconds","required":true}`. Use `unix_seconds` for seconds, including a decimal fraction of one through six digits. Milliseconds must be whole numbers. The existing `timestamp` conversion keeps its ISO behavior.
+
+Use ASCII decimal notation, an optional leading minus and no extra leading zeroes. Reject exponents, plus signs, spaces, ambiguous units, excess precision and dates outside UTC years 1–9999. The conversion adds an exact integer number of microseconds to 1970-01-01 UTC, including for negative fractions. No floating-point conversion or local clock is involved. The event retains the original timestamp text, including trailing fractional zeroes, and the complete original record. Invalid required values fail parsing. Optional v1 failures preserve evidence and warn. No unit is chosen from magnitude, a filename, or a timestamp-shaped identifier. Declaring the wrong unit can still produce a representable but incorrect date.

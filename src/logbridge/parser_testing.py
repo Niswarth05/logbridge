@@ -4,6 +4,7 @@ from ipaddress import ip_address
 
 from logbridge.mapping_evidence import ACTION_VALUES, OUTCOME_VALUES
 from logbridge.normalization import (
+    normalize_epoch,
     normalize_iso_timestamp,
     parse_http_status,
     parse_network_protocol,
@@ -56,7 +57,15 @@ def _differences(draft, raw, event) -> list[str]:
         if target == "original_timestamp":
             if event.original_timestamp != value:
                 errors.append(target)
-            if event.normalized_timestamp != normalize_iso_timestamp(value)[0]:
+            kind = next(
+                m.type for m in draft.definition.mappings if m.target == "timestamp"
+            )
+            expected = (
+                normalize_iso_timestamp(value)[0]
+                if kind == "timestamp"
+                else normalize_epoch(value, kind)
+            )
+            if event.normalized_timestamp != expected:
                 errors.append("normalized_timestamp")
         elif getattr(event, target) != _CONVERT[target](value):
             errors.append(target)

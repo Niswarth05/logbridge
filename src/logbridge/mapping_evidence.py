@@ -5,6 +5,7 @@ from collections.abc import Iterable
 from datetime import datetime
 
 from logbridge.normalization import (
+    normalize_epoch,
     normalize_iso_timestamp,
     normalize_time_local,
     parse_http_status,
@@ -57,6 +58,18 @@ def _timestamp_bucket(value: str) -> str:
     if value.endswith(("-00:00", "-0000")):
         return "unknown_local_offset"
     return "explicit_offset"
+
+
+def valid_epochs(values: Iterable[str], unit: str) -> int:
+    """Count exact, representable values for a declared Unix unit."""
+    count = 0
+    for value in values:
+        try:
+            normalize_epoch(value, unit)
+        except ValueError:
+            continue
+        count += 1
+    return count
 
 
 def validation_counts(tokens: Iterable[tuple[str, str]]) -> dict[str, int]:

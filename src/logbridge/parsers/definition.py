@@ -39,7 +39,7 @@ _TARGET_TYPES = {
     "destination_port": frozenset({"port"}),
     "http_status": frozenset({"integer"}),
     "response_body_bytes": frozenset({"integer"}),
-    "timestamp": frozenset({"timestamp"}),
+    "timestamp": frozenset({"timestamp", "unix_seconds", "unix_milliseconds"}),
     "invalid_user": frozenset({"boolean"}),
     **dict.fromkeys(
         (

@@ -211,6 +211,14 @@ def load_draft_snapshot(
     if page is None:
         return None, False, []
     page["revision"] = sample_revision([s["sample_id"] for s in page["samples"]])
+    # Related evidence can veto a requirement but cannot add a draft assignment.
+    if analyze_page(page)["layout"] == "key_value":
+        comparison = _compare(db, page)
+        page["optional_keys"] = {
+            item["key"]
+            for family in comparison["families"]
+            for item in family["optional_mappings"]
+        }
     used = (
         has_events_table(db)
         and not (
@@ -253,8 +261,6 @@ def unrelated_controls(db: sqlite3.Connection, group_id: str) -> list[str]:
 
 def variant_report(database: Path, group_id: str) -> dict | None:
     """Compare immutable samples from one snapshot. Never report partial associations."""
-    from logbridge.structural_groups import ComparisonLimit, summarize
-
     with closing(connect_read_only(database)) as db:
         db.row_factory = sqlite3.Row
         db.execute("BEGIN")
@@ -263,20 +269,27 @@ def variant_report(database: Path, group_id: str) -> dict | None:
         page = load_group_page(db, group_id, MAX_SAMPLES_PER_GROUP, 0)
         if not page:
             return None
-        local = [(group_id, row["raw_record"]) for row in page["samples"]]
-        rows = db.execute(
-            "SELECT group_id,raw_record FROM unknown_samples WHERE group_id != ? LIMIT 4097",
-            (group_id,),
-        )
-        samples = local.copy()
-        remaining = 4 * 1024**2
-        truncated = False
-        for key, raw in rows:
-            remaining -= len(raw)
-            if remaining < 0 or len(samples) >= 4096:
-                truncated = True
-                break
-            samples.append((key, raw.decode()))
+        return _compare(db, page)
+
+
+def _compare(db: sqlite3.Connection, page: dict) -> dict:
+    from logbridge.structural_groups import ComparisonLimit, summarize
+
+    group_id = page["group"]["group_id"]
+    local = [(group_id, row["raw_record"]) for row in page["samples"]]
+    rows = db.execute(
+        "SELECT group_id,raw_record FROM unknown_samples WHERE group_id != ? LIMIT 4097",
+        (group_id,),
+    )
+    samples = local.copy()
+    remaining = 4 * 1024**2
+    truncated = False
+    for key, raw in rows:
+        remaining -= len(raw)
+        if remaining < 0 or len(samples) >= 4096:
+            truncated = True
+            break
+        samples.append((key, raw.decode()))
     try:
         report = summarize(local if truncated else samples, group_id)
     except ComparisonLimit:

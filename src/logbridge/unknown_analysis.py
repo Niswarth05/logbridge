@@ -5,8 +5,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from logbridge.field_aliases import EPOCH_KEYS, ZEEK, canonical
 from logbridge.fingerprint import FINGERPRINT_VERSION, SEPARATORS, iter_tokens
-from logbridge.mapping_evidence import EVIDENCE_VERSION, validation_counts
+from logbridge.mapping_evidence import EVIDENCE_VERSION, valid_epochs, validation_counts
 from logbridge.parsers import ParseError
 from logbridge.parsers.definition import MAX_FIELDS
 from logbridge.records import record_body
@@ -93,6 +94,11 @@ def _layout_problem(row: _Row) -> str | None:
     return None
 
 
+def _epoch_evidence(field: dict, values: tuple[str, ...], unit: str) -> None:
+    field["epoch_unit"] = unit
+    field["validation"]["valid_epoch"] = valid_epochs(values, unit)
+
+
 def _column(
     position: int, fields: tuple[_Field, ...], mapping_evidence: bool
 ) -> dict[str, object]:
@@ -110,6 +116,8 @@ def _column(
         result["stable"] = len(values) == 1
         if mapping_evidence:
             result["validation"] = validation_counts((f.kind, f.value) for f in fields)
+            if unit := EPOCH_KEYS.get(canonical(fields[0].key or "")):
+                _epoch_evidence(result, tuple(f.value for f in fields), unit)
         elif len(values) == 1:
             literal = fields[0].value
             if len(literal) <= _MAX_LITERAL_LENGTH:
@@ -307,10 +315,19 @@ def positional_report(page: dict, schema: PositionSchema) -> dict:
         raise ParseError(
             "Select a data-only group. Supply headers and metadata separately."
         )
+    conn = schema.connection_types(names)
+    port_transport = conn and all(
+        row[names.index("proto")] in ("tcp", "udp") for row in rows
+    )
     fields = []
     for i, values in enumerate(zip(*rows, strict=True)):
         key = names[i] if names else None
-        fields.append(_column(i, tuple(_decoded(v, key) for v in values), True))
+        field = _column(i, tuple(_decoded(v, key) for v in values), True)
+        if conn and key in ZEEK and (key.endswith("_h") or port_transport):
+            field["zeek_endpoint"] = True
+        if schema.zeek_time and key == "ts":
+            _epoch_evidence(field, values, "unix_seconds")
+        fields.append(field)
     return dict(
         group_id=page["group"]["group_id"],
         status="inferred",

@@ -31,7 +31,7 @@ Require `status=inferred`, `layout=key_value`, assignment `=`, at least two dist
 
 Positions must be unique and contiguous. One bare leading marker is allowed. Ordered keys must be unique and agree with the key-support table. A single key needs no delimiter. Multiple positions require one consistent delimiter. Every target requires full key and field support, positive type counts totaling that support, consistent stability and successful validation across **every** distinct body.
 
-Labels match exactly, ignoring ASCII case. Original spellings are preserved. A quoted or empty token cannot qualify. The table describes proposed interpretations for human review.
+Original spellings are preserved. The following core vocabulary is extended by the [whole-name rules](#whole-name-rules). A quoted key-value token or empty token cannot qualify for a required assignment.
 
 | Event target | Input keys | Required evidence |
 | --- | --- | --- |
@@ -60,7 +60,7 @@ The timestamp candidate always targets `original_timestamp`. The same input may 
 - Fingerprint v1 recognizes ISO date and time with seconds, optional fractional seconds up to nine digits and an optional offset, plus bracketed combined-log times with numeric offsets. Shared normalization checks the calendar, offset and representable UTC range. Existing microsecond precision limits still apply.
 - `Z` contributes to `explicit_utc`. Numeric offsets including positive zero contribute to `explicit_offset`. Negative zero (`-00:00` or `-0000`) contributes to `unknown_local_offset`. LogBridge recognizes the UTC instant while warning that the originating local offset is unknown.
 - A valid offset-less date and time contributes to `without_timezone`. It supports the original field alone. A single such sample prevents group-wide UTC eligibility.
-- Yearless Syslog shapes contribute to `missing_year`. Withhold the suggestion because calendar validity cannot be established. Invalid dates, clocks, offsets and UTC overflow contribute to `invalid_timestamp`. Numeric epochs, dates alone and quoted values fail the shape check. No year, zone or epoch unit is supplied.
+- Yearless Syslog shapes contribute to `missing_year`. Withhold the suggestion because calendar validity cannot be established. Invalid dates, clocks, offsets and UTC overflow contribute to `invalid_timestamp`. Dates alone, quoted key-value tokens and bare numeric timestamps without explicit units fail the shape check. For explicit Unix units see [the conversion rules](parser-definitions.md#unix-time).
 
 ## Reason precedence and collisions
 
@@ -71,7 +71,7 @@ The first applicable reason wins. Group-wide failures appear in `warnings` and a
 3. A bare position gives `unlabeled_position`. Partial field or key support gives `insufficient_evidence`.
 4. Contradictory labels give `conflicting_label`. Whole components separated by `_`, `.` or `-` can veto opposing endpoint labels such as `SRC_DST_PORT` and `SPT_DPT`, or HTTP and authentication labels together. Components never authorize a mapping. Generic labels give `ambiguous_role`. Remaining unapproved keys give `unsupported_key`.
 5. Missing or internally inconsistent required counts give `insufficient_evidence`. An incompatible shape or incomplete validation success gives `incompatible_type`. No majority vote is used.
-6. Count fully eligible claims per target in a second pass. Withhold **all** competitors with `target_collision` and name the `contested_target`. This includes case variants at separate positions. An incompatible alias retains its own reason and does not compete. For example, a consistently valid `DPT` can qualify alongside invalid `DST_PORT`. Unrelated targets remain eligible.
+6. Count fully eligible claims per target in a second pass. Withhold **all** competitors with `target_collision` and name the `contested_target`. This includes case variants at separate positions. Different spellings that normalize to the exact same approved key are all withheld even if one value is invalid. Otherwise an incompatible alias retains its own reason and does not compete. For example, a consistently valid `DPT` can qualify alongside invalid `DST_PORT`. Unrelated targets remain eligible.
 
 ## Version 2 JSON examples
 
@@ -161,4 +161,31 @@ After a successful mapping check, [configure a parser draft](parser-generation.m
 
 ## Confirmed positional labels
 
-[Studio column review](parser-generation.md#review-native-columns) passes decoded cell evidence and separately confirmed names to the same mapping rules. Use the exact confirmed name as the assignment key or null for numbered positions. Only confirmed labels receive the additional space-to-underscore comparison. Quoted CSV cells are evaluated after decoding. Each distinct body contributes one observation, including empty cells. A missing or incompatible value prevents a required assignment. Unlabeled positions never supply direction. Manual decisions and automatic proposals remain distinct in validation results.
+[Studio column review](parser-generation.md#review-native-columns) passes decoded cell evidence and separately confirmed names to the same mapping rules. Use the exact confirmed name as the assignment key or null for numbered positions. Spaces are supported in confirmed labels. The key-value tokenizer still interprets spaces as field separators. Quoted CSV cells are evaluated after decoding. Each distinct body contributes one observation, including empty cells. A missing or incompatible value prevents a required assignment. Unlabeled positions never supply direction. Manual decisions and automatic proposals remain distinct in validation results.
+
+## Whole-name rules
+
+The expanded vocabulary applies only when mapping evidence is requested. [Alias definitions](../src/logbridge/field_aliases.py) operate on ASCII names up to 64 characters. Check the whole known spelling first. Otherwise split camelCase and acronym boundaries and compare individual hyphens and spaces as underscores. Repeated separators stay distinct. Dotted names require an exact approved path. There is no suffix search, arbitrary path flattening, or Unicode lookalike folding. Abbreviated hyphenated `auth-` labels remain unapproved. The full `authenticationResult` spelling is supported. Preserve the original `key` alongside the comparison `alias`. The `basis` distinguishes a record key from a confirmed header. Manual choices stay separate in the validation result.
+
+| Additional names or context | Decision |
+|---|---|
+| `srcaddr`, `src_addr`, `src_address`, `source_address`, `ip_src`, `srcip` and their `dst` or `destination` counterparts | Explicit endpoint labels require valid IPs. No direction from address appearance. |
+| `srcport`, `dstport`, `source.port`, `destination.port`, `source.ip`, `destination.ip` | Require exact address or port compatibility. NAT and packet-prefixed labels are outside this vocabulary. |
+| `transport_protocol`, `network_transport`, `network.transport` | Require the existing named protocol vocabulary. Numeric protocol IDs are unsupported. |
+| `http_response_status_code`, `http.response.status_code`, `authentication_result` | Require the specific HTTP or authentication context and supported values. Generic status, result, outcome and ECS `event.outcome` do not establish authentication. |
+| `firewallAction`, `firewall-action` | Explicit firewall action. The allowed translations are unchanged. |
+| `unix_seconds`, `epoch_seconds`, `timestamp_seconds`, `unix_ms`, `unix_milliseconds`, `epoch_milliseconds`, `timestamp_ms`, `timestamp_milliseconds` | Require representable [Unix time](parser-definitions.md#unix-time) in that unit. Report `timestamp_unit`, `valid_epoch` and eligibility. |
+
+These are reviewed conventions. [AWS flow fields](https://docs.aws.amazon.com/vpc/latest/userguide/flow-log-records.html) distinguish interface and packet addresses. The generic aliases refer to the recorded flow endpoints and cannot recover pre-NAT identity. ECS distinguishes [source](https://www.elastic.co/docs/reference/ecs/ecs-source), [destination](https://www.elastic.co/docs/reference/ecs/ecs-destination), [transport](https://www.elastic.co/docs/reference/ecs/ecs-network), [HTTP status](https://www.elastic.co/docs/reference/ecs/ecs-http) and [event outcome](https://www.elastic.co/docs/reference/ecs/ecs-event). A generic address can be a domain or socket path. Only IP-shaped observations qualify for the address aliases. [CommonSecurityLog](https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/commonsecuritylog) also uses compact endpoint names. These sources do not establish a universal vocabulary.
+
+### Zeek connection evidence
+
+Require typed tab-separated declarations, exact `#path` of `conn`, `proto` of type `enum`, both `id.orig_h` and `id.resp_h` of type `addr`, and `id.orig_p` and `id.resp_p` of type `port`. Check each value. The [Zeek connection orientation](https://docs.zeek.org/en/current/reference/logs/conn.html) describes the initiating flow. Map originator to source and responder to destination within that convention. It does not establish the direction of every packet, authentication or a permanent client role. Require TCP or UDP on every observation for the two port suggestions. Plain dotted names and untyped declarations are insufficient.
+
+Only an explicit `zeek_time` confirmation with that metadata and `ts` declared as `time` selects [Zeek Unix seconds](https://docs.zeek.org/en/current/tutorial/logs.html#zeek-log-formats). A timestamp-looking number alone cannot authorize that interpretation. The normalizer preserves the source text and uses no machine clock or local time zone.
+
+## Optional evidence
+
+Use `unknown analyze GROUP_ID --variants --db PATH --json` or `GET /api/v1/unknown/groups/{group_id}/variants`. Each unambiguous key-value family's `optional_mappings` contains original key, alias, total distinct bodies, present, missing, empty, compatible count and either target or refusal reason. Compatibility is null for unrecognized labels. Empty is a subset of present. A candidate needs at least two distinct bodies with nonempty observations, all nonempty values compatible, an explicit approved name and no other claim to the target. The family withholds competing names even when they never co-occur. Conflicting or indirectly connected layouts are excluded. Unnamed trailing cells do not authorize roles.
+
+The Studio mapping view shows single-group evidence separately from family counts. Family-only keys have no assignment position in the selected group. Open a group that contains the field to review it. Bulk acceptance skips observed optional keys. Studio rebuilds the comparison on generation, testing and approval. A selected v1 optional key must remain optional and cannot be a required detection literal. Approval still requires a passing detector test against other groups. The existing fixed-width schema v2 continues to require every mapped cell. The comparison limit and evictions can hide absence. Check the source specification before approving any requirement.

@@ -26,7 +26,7 @@ Open **Columns** on a group containing only data rows. The independent [column a
 
 - Leave the header blank for numbered positions or paste a single header in the chosen dialect. Confirm its order against the source specification. For label matching only, spaces become underscores. The existing field vocabulary and type checks apply. No address direction comes from position.
 - For Zeek, paste a tab-separated `#fields` declaration. A leading `#separator \x09` is supported. The other recognized declarations are `#set_separator`, `#empty_field`, `#unset_field`, `#path`, `#open` and `#types`. Each can appear once. The type count must agree with the width. Only the names become labels. Metadata cannot configure conversions, choose roles, change the selected separator or replace placeholders. Supply up to eight lines and 8,192 characters. Keep data, comments and closing notices out of this input.
-- The [synthetic TSV](../datasets/samples/native-columns.tsv) uses the header below. Assign the first four roles manually from the known originator and responder schema. Accept the protocol suggestion. Keep the final label cell intact. Numeric epoch conversion, Zeek backslash decoding and automatic expansion of space-separated suffixes are unsupported.
+- The [synthetic TSV](../datasets/samples/native-columns.tsv) uses the header below. Assign the first four roles manually from the known originator and responder schema. Accept the protocol suggestion. Keep the final label cell intact. These names alone lack typed connection metadata. Zeek backslash decoding and automatic expansion of space-separated suffixes are unsupported.
 
 ```text
 #separator \x09
@@ -41,6 +41,8 @@ For the API, read `GET /analysis` and inspect `native`. Use the same origin, tok
 {"delimiter": ",", "header": "SRC,DST,Destination Port,Protocol,Note,Spare", "automatic": false, "confirmed": true}
 ```
 
+For a confirmed Zeek `conn` header with `ts` declared as `time`, explicitly checking the Unix seconds option adds `zeek_time: true` to this object. Changing the metadata clears this choice. Other layouts reject the option. The default is false.
+
 Keep this object under `positional` on validation, generation, test and registration requests. Include every assignment with its exact zero-based position and supplied label, or null for an unlabeled position. Supply an empty `settings.prefix` and empty `settings.contains` array. The server reconstructs evidence at every step. Decisions identify accepted suggestions, overrides, manual assignments and unmapped fields. Only confirmed header names enter exported definitions. Never paste sensitive values into labels.
 
 ## Version 1 detection policy
@@ -54,11 +56,11 @@ All records must have one aligned layout and separator with at least two distinc
 
 ## Mapping and extraction limits
 
-Generated key-value definitions use the observed separator and `=`. Delimited definitions use `field_0`, `field_1` and so on. Each mapped field is required. Unassigned keys and positions survive as unmapped fields, and bare key-value markers survive as unmapped tokens. The original log and line ending are preserved. Version 1 blocks layouts where literal splitting differs from the aligned evidence, including quoted delimiters and repeated spaces that would shift positions. A bare key-value marker cannot be mapped.
+Generated key-value definitions use the observed separator and `=`. Delimited definitions use `field_0`, `field_1` and so on. Mapped fields are required by default. When a related key-value family shows absence or empties, Studio excludes that key from bulk acceptance. Generation rechecks related evidence inside the draft snapshot. It emits `required: false` for a selected optional v1 key and rejects its use as a required detection boundary. Related evidence never adds a mapping. Unassigned keys and positions survive as unmapped fields, and bare key-value markers survive as unmapped tokens. The original log and line ending are preserved. Version 1 blocks layouts where literal splitting differs from the aligned evidence, including quoted delimiters and repeated spaces that would shift positions. A bare key-value marker cannot be mapped.
 
 Both endpoint roles use `ip` for addresses and `port` for ports. HTTP status uses the integer target. Protocol, action and authentication outcome use explicit enums with [approved translations](candidate-mapping.md#translation-boundaries). The definition lists upper- and lowercase spellings and compatible observed mixed-case variants. A new spelling outside those exact translations may fail. Arbitrary client translations are rejected.
 
-A reviewed `original_timestamp` maps to the schema's virtual `timestamp` target. Offset-bearing ISO timestamps normalize to UTC. Offset-free ISO timestamps retain the original text and a warning with no inferred instant. Negative zero offsets keep the existing unknown-local-offset warning. Bracketed access-log dates can be valid structural evidence but the version 1 timestamp conversion cannot represent them. Generation blocks that mapping with a field diagnostic.
+A reviewed `original_timestamp` maps to the schema's virtual `timestamp` target. Explicit [Unix units](parser-definitions.md#unix-time) select their own conversion type. Offset-bearing ISO timestamps normalize to UTC. Offset-free ISO timestamps retain the original text and a warning with no inferred instant. Negative zero offsets keep the existing unknown-local-offset warning. Bracketed access-log dates can be valid structural evidence but the version 1 timestamp conversion cannot represent them. Generation blocks that mapping with a field diagnostic.
 
 ## Testing and privacy
 

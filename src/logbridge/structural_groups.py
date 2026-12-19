@@ -7,7 +7,10 @@ from dataclasses import dataclass
 from hashlib import sha256
 from itertools import combinations
 
+from logbridge.candidate_mapping import optional_decisions
+from logbridge.field_aliases import EPOCH_KEYS, canonical
 from logbridge.fingerprint import structural_fingerprint
+from logbridge.mapping_evidence import valid_epochs, validation_counts
 from logbridge.parsers import ParseError
 from logbridge.records import MAX_FIELDS, record_body
 from logbridge.tabular import DELIMITERS, columns
@@ -223,15 +226,33 @@ def _presence(counts: Counter[Shape]) -> tuple[list[dict], bool]:
     return fields, unstable
 
 
+def _optional(fields: list[dict], records: Iterable[str], total: int) -> list[dict]:
+    """Aggregate compatible nonempty values from distinct aligned key-value bodies."""
+    keys = {f["field"] for f in fields if f["missing"] or f["empty"]}
+    if not keys:
+        return []
+    evidence = defaultdict(Counter)
+    for body in records:
+        for field in _row(body).fields:
+            if field.key in keys and field.kind != "empty":
+                counts = evidence[field.key]
+                if unit := EPOCH_KEYS.get(canonical(field.key)):
+                    counts["valid_epoch"] += valid_epochs([field.value], unit)
+                else:
+                    counts.update(validation_counts([(field.kind, field.value)]))
+    return optional_decisions(fields, total, evidence)
+
+
 def summarize(samples: Iterable[tuple[str, str]], selected: str) -> dict:
     """Compare retained bodies by group ID. Return aggregates only, never anchors."""
-    distinct = defaultdict(set)
+    distinct = defaultdict(dict)
     local = Counter()
     for gid, raw in samples:
         shape = describe(raw, gid.removeprefix("v1-"))
         if shape not in distinct and len(distinct) >= MAX_SHAPES:
             raise ComparisonLimit("Too many structural variants.")
-        distinct[shape].add(_hash(record_body(raw)))
+        body = record_body(raw)
+        distinct[shape][_hash(body)] = body
         if gid == selected:
             local[shape] += 1
     relations = relate(distinct)
@@ -276,12 +297,24 @@ def summarize(samples: Iterable[tuple[str, str]], selected: str) -> dict:
             reasons.append("Only one distinct observation. Collect more examples.")
         if unstable:
             reasons.append("Shared fields appear in different orders.")
+        optional = []
+        if (
+            family.kind == "key_value"
+            and family not in relations.ambiguous
+            and not relations.conflicts[family]
+        ):
+            optional = _optional(
+                fields,
+                (body for s in members for body in distinct[s].values()),
+                counts.total(),
+            )
         reports.append(
             dict(
                 kind=family.kind,
                 delimiter=family.delimiter,
                 distinct=counts.total(),
                 variants=variants,
+                optional_mappings=optional,
                 fields=fields,
                 unstable_order=unstable,
                 conflicting_fields=sorted(relations.conflicts[family]),

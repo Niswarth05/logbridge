@@ -31,6 +31,7 @@ from selenium.webdriver.support.ui import WebDriverWait
 from browser_columns import check_columns
 from browser_generation import check_generation
 from browser_registry import check_registry
+from browser_semantics import check_semantics
 from browser_studio import check_studio
 from browser_variants import check_variants
 
@@ -710,6 +711,9 @@ def main() -> None:
                 options.cli.absolute(),
                 temp,
                 options.screenshots,
+            )
+            check_semantics(
+                driver, server, options.cli.absolute(), temp, options.screenshots
             )
             check_variants(
                 driver, server, options.cli.absolute(), temp, options.screenshots
