@@ -1,0 +1,7 @@
+LAB-FW src=192.0.2.1 dst=198.51.100.1 bytes=42
+LAB-FW src=2001:db8::1 dst=2001:db8::2 bytes=0
+LAB-FW src=192.0.2.1 dst=198.51.100.1 bytes=42
+LAB-FW bytes=0.5 dst=198.51.100.3 src=192.0.2.3 note=
+LAB-FW src=192.0.2.4 dst=198.51.100.4 bytes=9 note=synthetic
+LAB-AUTH user=example port=22
+LAB-AUTH user=example port=unknown

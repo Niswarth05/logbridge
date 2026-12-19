@@ -249,3 +249,44 @@ def unrelated_controls(db: sqlite3.Connection, group_id: str) -> list[str]:
         if sample:
             unrelated.append(sample[0].decode("utf-8"))
     return unrelated
+
+
+def variant_report(database: Path, group_id: str) -> dict | None:
+    """Compare immutable samples from one snapshot. Never report partial associations."""
+    from logbridge.structural_groups import ComparisonLimit, summarize
+
+    with closing(connect_read_only(database)) as db:
+        db.row_factory = sqlite3.Row
+        db.execute("BEGIN")
+        if not has_unknown_groups(db):
+            return None
+        page = load_group_page(db, group_id, MAX_SAMPLES_PER_GROUP, 0)
+        if not page:
+            return None
+        local = [(group_id, row["raw_record"]) for row in page["samples"]]
+        rows = db.execute(
+            "SELECT group_id,raw_record FROM unknown_samples WHERE group_id != ? LIMIT 4097",
+            (group_id,),
+        )
+        samples = local.copy()
+        remaining = 4 * 1024**2
+        truncated = False
+        for key, raw in rows:
+            remaining -= len(raw)
+            if remaining < 0 or len(samples) >= 4096:
+                truncated = True
+                break
+            samples.append((key, raw.decode()))
+    try:
+        report = summarize(local if truncated else samples, group_id)
+    except ComparisonLimit:
+        truncated = True
+        report = summarize(local, group_id)
+    return {
+        "group_id": group_id,
+        "revision": sample_revision([s["sample_id"] for s in page["samples"]]),
+        "local_only": truncated,
+        "retained": len(local),
+        "evictions": page["group"]["occurrences"] - len(local),
+        **report,
+    }

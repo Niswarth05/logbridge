@@ -32,6 +32,7 @@ from browser_columns import check_columns
 from browser_generation import check_generation
 from browser_registry import check_registry
 from browser_studio import check_studio
+from browser_variants import check_variants
 
 ROOT = Path(__file__).resolve().parents[1]
 SAMPLES = ROOT / "datasets" / "samples"
@@ -709,6 +710,9 @@ def main() -> None:
                 options.cli.absolute(),
                 temp,
                 options.screenshots,
+            )
+            check_variants(
+                driver, server, options.cli.absolute(), temp, options.screenshots
             )
             check_columns(
                 driver, server, options.cli.absolute(), temp, options.screenshots

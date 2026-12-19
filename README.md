@@ -38,7 +38,7 @@ make benchmark-real REAL_REPORT=dist/stage7a1-baseline.json
 .venv/bin/python -m benchmarks.real.native --data dist/real-data --output dist/stage7a1-native.json
 ```
 
-Set `REAL_DATA` and `REAL_REPORT` to use other local paths. Normal unit tests require no external data. The [Stage 7A.1 comparison](docs/evaluation/native-columns.md) reports the original unassisted results alongside native parsing with confirmed headers. It separates prior regression rows from additional UCI observations.
+Set `REAL_DATA` and `REAL_REPORT` to use other local paths. Normal unit tests require no external data. The [Stage 7A.1 comparison](docs/evaluation/native-columns.md) reports the original unassisted results alongside native parsing with confirmed headers. It separates prior regression rows from additional UCI observations. The [Stage 7A.2 comparison](docs/evaluation/structural-groups.md) measures grouping, diversity, evictions and cost under identical storage limits.
 
 ## Parse a UFW log file
 
@@ -153,6 +153,21 @@ logbridge collect --transport tcp --parser auto --db events.sqlite3 --retain-unk
 Retained messages still count as rejected. The default policy keeps the 128 most recently observed groups and five newest samples per group. Set `--unknown-max-groups` (1–256) and `--unknown-samples-per-group` (1–16) on each writer to change these limits. The list's `retention` object accounts for evicted groups and samples. File retention enables a 64 KiB line limit including the line ending. Collectors keep their 8 KiB default payload limit.
 
 Groups describe structure only. Browser imports, event search and event statistics continue to operate on normalized events. Parser Studio reads retained evidence separately. See [fingerprint rules, storage guarantees and limitations](docs/unknown-records.md) and the [synthetic grouping fixture](datasets/samples/unknown.txt).
+
+### Compare structural variants
+
+Use `--unknown-retention representative` on each opted-in file or collector writer to favor distinct structures and bodies within the same limits. The default remains `latest`. This synthetic file has seven intentional rejections. Use a new temporary database to isolate the example.
+
+```sh
+db="$(mktemp -d)/variants.sqlite3"
+logbridge parse datasets/samples/structural-variants.txt --parser auto --db "$db" \
+  --retain-unknown --unknown-retention representative || test "$?" -eq 1
+group_id=$(logbridge unknown list --db "$db" | python -c 'import json,sys; print(max(json.load(sys.stdin)["groups"],key=lambda g:g["occurrences"])["group_id"])')
+logbridge unknown analyze "$group_id" --variants --json --db "$db"
+logbridge serve --db "$db"
+```
+
+Open **Parser Studio → the group with three observations → Structure**. Two distinct bodies and a duplicate belong to this group. Across related fingerprints, `note` occurs in two of four distinct bodies, once empty and twice missing. Compare the field order in the expanded variant table. Either authentication group shows conflicting types for `port`. These comparisons leave stored IDs, mappings and parser rules unchanged. [Rules and limits](docs/unknown-records.md#structural-comparison-v1)
 
 ## Analyze an unknown group
 

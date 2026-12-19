@@ -6,13 +6,16 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 from uuid import uuid4
 
 from logbridge.fingerprint import FINGERPRINT_VERSION, structural_fingerprint
 from logbridge.parsers import ParseError
 from logbridge.records import MAX_RECORD_BYTES
 from logbridge.storage import connect_read_only
+
+if TYPE_CHECKING:
+    from logbridge.structural_groups import Shape
 
 MAX_SAMPLES_PER_GROUP = 16
 
@@ -62,10 +65,13 @@ class RetentionPolicy:
 
     max_groups: int = 128
     samples_per_group: int = 5
+    strategy: Literal["latest", "representative"] = "latest"
 
     def __post_init__(self) -> None:
         if type(self.max_groups) is not int or not 1 <= self.max_groups <= 256:
             raise ValueError("--unknown-max-groups must be between 1 and 256")
+        if self.strategy not in ("latest", "representative"):
+            raise ValueError("Choose latest or representative retention.")
         count = self.samples_per_group
         if type(count) is not int or not 1 <= count <= MAX_SAMPLES_PER_GROUP:
             raise ValueError(
@@ -79,6 +85,7 @@ class UnknownStore:
     def __init__(self, connection: sqlite3.Connection, policy: RetentionPolicy):
         self._db = connection
         self._policy = policy
+        self._profiles: dict[bytes, Shape] = {}
         connection.execute("PRAGMA foreign_keys = ON")
         with connection:
             connection.execute("BEGIN IMMEDIATE")
@@ -150,6 +157,38 @@ class UnknownStore:
             )
             self._apply_limits(group_id)
 
+    def _trim_representatives(self, group_id: str, limit: int) -> None:
+        # Read at most the previous budget plus the new observation, under the write lock.
+        from logbridge.structural_groups import describe, representatives
+
+        rows = self._db.execute(
+            """SELECT sample_id,raw_record FROM unknown_samples WHERE group_id=?
+             ORDER BY received_at DESC, sha256, rowid DESC LIMIT ?""",
+            (group_id, MAX_SAMPLES_PER_GROUP + 1),
+        ).fetchall()
+        if len(rows) <= limit:
+            return
+        # Cache only value-free profiles of the last window. The digest excludes one
+        # record terminator for comparison. The stored digest still covers every byte.
+        profiles = []
+        for _, raw in rows:
+            body = (
+                raw.removesuffix(b"\r\n")
+                if raw.endswith(b"\r\n")
+                else raw.removesuffix(b"\n")
+            )
+            key = sha256(body).digest()
+            shape = self._profiles.get(key)
+            if shape is None:
+                shape = describe(body.decode(), group_id.removeprefix("v1-"))
+            profiles.append((key, shape))
+        keep = representatives(profiles, limit)
+        self._profiles = dict(profiles[i] for i in keep)
+        self._db.executemany(
+            "DELETE FROM unknown_samples WHERE sample_id=?",
+            [(row[0],) for index, row in enumerate(rows) if index not in keep],
+        )
+
     def _apply_limits(self, group_id: str) -> None:
         # Cascades remove samples with their group. Use the same order for inspection.
         evictions = self._db.execute(
@@ -169,12 +208,16 @@ class UnknownStore:
                 row[0]
                 for row in self._db.execute("SELECT group_id FROM unknown_groups")
             ]
-        self._db.executemany(
-            """DELETE FROM unknown_samples WHERE sample_id IN (
-               SELECT sample_id FROM unknown_samples WHERE group_id = ?
-               ORDER BY received_at DESC, sample_id LIMIT -1 OFFSET ?)""",
-            ((key, limit) for key in groups),
-        )
+        if self._policy.strategy == "representative":
+            for key in groups:
+                self._trim_representatives(key, limit)
+        else:
+            self._db.executemany(
+                """DELETE FROM unknown_samples WHERE sample_id IN (
+                   SELECT sample_id FROM unknown_samples WHERE group_id = ?
+                   ORDER BY received_at DESC, sample_id LIMIT -1 OFFSET ?)""",
+                ((key, limit) for key in groups),
+            )
         self._db.execute(
             """UPDATE unknown_retention SET observations = observations + 1,
                evicted_groups = evicted_groups + ?, max_groups = ?, samples_per_group = ?

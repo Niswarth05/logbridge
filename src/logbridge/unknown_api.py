@@ -30,6 +30,7 @@ from logbridge.unknown_queries import (
     sample_page,
     structure,
     suggestions,
+    variant_report,
 )
 from logbridge.unknown_storage import MAX_SAMPLES_PER_GROUP
 
@@ -147,8 +148,10 @@ def unknown_routes(database: Path, token: str, upload_limit: int) -> APIRouter:
     index = DiscoveryIndex(database)
     registrations = RegistrationService(database)
 
-    def read(group_id: str, query: _Snapshot) -> dict | JSONResponse:
-        page = retained_group(database, group_id)
+    def read(
+        group_id: str, query: _Snapshot, *, variants: bool = False
+    ) -> dict | JSONResponse:
+        page = (variant_report if variants else retained_group)(database, group_id)
         if page is None:
             return JSONResponse(
                 {
@@ -179,6 +182,10 @@ def unknown_routes(database: Path, token: str, upload_limit: int) -> APIRouter:
     def group(group_id: _GroupId, query: Annotated[_Snapshot, Query()]):
         page = read(group_id, query)
         return page if isinstance(page, JSONResponse) else overview(page)
+
+    @router.get("/{group_id}/variants", response_model=dict)
+    def variants(group_id: _GroupId, query: Annotated[_Snapshot, Query()]):
+        return read(group_id, query, variants=True)
 
     @router.get("/{group_id}/analysis", response_model=dict)
     def analysis(group_id: _GroupId, query: Annotated[_Snapshot, Query()]):

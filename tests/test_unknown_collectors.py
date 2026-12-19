@@ -34,7 +34,7 @@ _UFW = (_SAMPLES / "mixed.log").read_bytes().splitlines()[0]
 
 @contextmanager
 def _collector(
-    database: Path, transport: str, *, retain_unknown: bool
+    database: Path, transport: str, *, retain_unknown: bool, strategy: str = "latest"
 ) -> Iterator[tuple[subprocess.Popen[str], tuple[str, int]]]:
     arguments = [
         sys.executable,
@@ -51,7 +51,7 @@ def _collector(
         str(database),
     ]
     if retain_unknown:
-        arguments.append("--retain-unknown")
+        arguments.extend(["--retain-unknown", "--unknown-retention", strategy])
     with subprocess.Popen(
         arguments, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
     ) as process:
@@ -225,11 +225,20 @@ def test_collectors_do_not_retain_unknown_by_default(
     assert _unknown_json(database, "list")["groups"] == []
 
 
-def test_concurrent_writers_enforce_one_shared_sample_limit(tmp_path: Path) -> None:
+@pytest.mark.parametrize("strategy", ["latest", "representative"])
+def test_concurrent_writers_enforce_one_shared_sample_limit(
+    tmp_path: Path, strategy: str
+) -> None:
     database = tmp_path / "shared.sqlite3"
     with (
-        _collector(database, "udp", retain_unknown=True) as (udp_process, udp),
-        _collector(database, "tcp", retain_unknown=True) as (tcp_process, tcp),
+        _collector(database, "udp", retain_unknown=True, strategy=strategy) as (
+            udp_process,
+            udp,
+        ),
+        _collector(database, "tcp", retain_unknown=True, strategy=strategy) as (
+            tcp_process,
+            tcp,
+        ),
         socket.socket(type=socket.SOCK_DGRAM) as sender,
         socket.create_connection(tcp, timeout=_WAIT) as stream,
     ):
@@ -247,6 +256,13 @@ def test_concurrent_writers_enforce_one_shared_sample_limit(tmp_path: Path) -> N
     assert group["occurrences"] == page["retention"]["observations"] == 20
     assert group["retained_samples"] == 5
     assert page["retention"]["evicted_samples"] == 15
+    if strategy == "representative":
+        assert (
+            _unknown_json(database, "analyze", group["group_id"], "--variants")[
+                "distinct"
+            ]
+            == 5
+        )
 
 
 def test_retention_failure_stops_collector_and_rolls_back(tmp_path: Path) -> None:

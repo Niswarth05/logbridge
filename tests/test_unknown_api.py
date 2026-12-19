@@ -283,3 +283,27 @@ def test_malformed_storage_is_sanitized(client, db, monkeypatch):
             "message": "Unable to complete the request.",
         }
     }
+
+
+def test_variant_revision_and_privacy(client, db, tmp_path):
+    source = tmp_path / "private.log"
+    source.write_text(
+        "LAB id=1 count=2\nLAB id=2 count=3\nLAB id=1 count=3 extra=secret\n"
+    )
+    args = ("--unknown-retention", "representative", "--unknown-samples-per-group", "2")
+    retain(db, source, *args)
+    group = next(row for row in get(client)["groups"] if row["occurrences"] == 2)
+    route = "/" + group["group_id"] + "/variants"
+    before = db.read_bytes()
+    result = get(client, route + "?revision=" + group["revision"])
+    assert result["families"][0]["distinct"] == 3
+    assert not any(
+        text in json.dumps(result)
+        for text in ("private.log", "secret", "LAB", "raw_record")
+    )
+    get(client, "/missing/variants", 404)
+    assert db.read_bytes() == before
+    source.write_text("LAB id=4 count=5\n")
+    retain(db, source, *args)
+    get(client, route + "?revision=" + group["revision"], 409)
+    assert get(client, route)["evictions"] == 1

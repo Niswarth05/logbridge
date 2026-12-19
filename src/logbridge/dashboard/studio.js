@@ -183,6 +183,39 @@ function structure(report) {
   return contents;
 }
 
+function variants(report) {
+  const area = node("section", "variant-evidence");
+  area.append(sectionHeader("Structural variants", "Selected group · " + report.variants + " variants · " +
+    report.distinct + " distinct bodies in " + report.retained + " samples · " +
+    report.duplicates + " duplicates · " + number(report.evictions) + " evictions"));
+  if (report.local_only) area.append(stateNote("Comparison limit reached. Only the selected group is shown."));
+  if (report.families.length > 1) area.append(stateNote("Different markers or conflicting layouts. Evidence is shown separately."));
+  for (const [index, family] of report.families.entries()) {
+    const groups = new Set(family.variants.map((v) => v.group_id));
+    const label = family.kind === "key_value" ? "Key-value" : family.kind === "columns" ? separator(family.delimiter) + " columns" : "Unaligned fields";
+    area.append(node("h3", "panel-title", (report.families.length > 1 ? (index + 1) + ". " : "") + label +
+      " · " + family.distinct + " distinct across " + groups.size + (groups.size === 1 ? " group" : " groups")));
+    for (const reason of family.explanations) area.append(node("p", "draft-caption", reason));
+    if (family.fields.length) area.append(table("Field presence",
+      ["Field", "Presence", "Support", "Missing", "Empty", "Observed types"],
+      family.fields.map((field) => [
+        node("code", "", field.field), field.status === "optional" ? "Optional" : "Always present",
+        field.present + " / " + family.distinct, String(field.missing), String(field.empty), types(field.types),
+      ])));
+    if (family.conflicting_fields.length) area.append(stateNote("Incompatible fields · " + family.conflicting_fields.join(", ")));
+    if (family.variants.length > 1) {
+      const more = node("details", "variant-list");
+      more.append(node("summary", "", "Compare " + family.variants.length + " structural variants"),
+        table("Structural variants", ["Group", "Distinct", "Field order", "Types"],
+          family.variants.map((v) => [shortId(v.group_id), String(v.distinct),
+            v.keys.join(" → ") || v.types.length + " positions", v.types.join(" · ")])));
+      area.append(more);
+    }
+  }
+  area.append(node("p", "draft-caption", "Presence describes retained evidence only. Related structures do not change parser rules or mappings."));
+  return area;
+}
+
 function decision(item) {
   if (item.target) return "suggested";
   if (["target_collision", "conflicting_label", "conflicting_layouts"].includes(item.reason)) return "conflicting";
@@ -278,6 +311,11 @@ function inspect(container, group, signal) {
         : name === "Structure" ? structure(result) : mappings(result, (fields) => {
           editMappings(container, body, result, fields, base, controller.signal, () => show(name));
         });
+      if (name === "Structure") {
+        const comparison = await api(base + "/variants?" + query, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        content.push(variants(comparison));
+      }
       body.replaceChildren(...content);
       if (name === "Samples") body.querySelector("button")?.focus();
     } catch (error) {

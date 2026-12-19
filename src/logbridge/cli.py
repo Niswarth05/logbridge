@@ -356,6 +356,11 @@ def _retention_options(command: argparse.ArgumentParser) -> None:
         help="retain bounded zero-match samples (requires --parser auto and --db)",
     )
     command.add_argument(
+        "--unknown-retention",
+        choices=("latest", "representative"),
+        help="select samples within each group (default: latest)",
+    )
+    command.add_argument(
         "--unknown-max-groups",
         type=int,
         metavar="N",
@@ -375,7 +380,7 @@ def _retention_policy(
     groups = args.unknown_max_groups
     samples = args.unknown_samples_per_group
     if not args.retain_unknown:
-        if groups is not None or samples is not None:
+        if groups is not None or samples is not None or args.unknown_retention:
             command.error("unknown retention limits require --retain-unknown")
         return None
     if args.parser != "auto" or args.db is None:
@@ -383,6 +388,7 @@ def _retention_policy(
     defaults = RetentionPolicy()
     try:
         return RetentionPolicy(
+            strategy=args.unknown_retention or defaults.strategy,
             max_groups=defaults.max_groups if groups is None else groups,
             samples_per_group=defaults.samples_per_group
             if samples is None
@@ -427,7 +433,11 @@ def _print_suggestions(report: dict) -> None:
 def _unknown_action(args: argparse.Namespace, command: argparse.ArgumentParser) -> int:
     analyze = args.unknown_action in ("analyze", "suggest")
     try:
-        if analyze:
+        if args.unknown_action == "analyze" and args.variants:
+            from logbridge.unknown_queries import variant_report
+
+            result = variant_report(args.db, args.group_id)
+        elif analyze:
             result = analyze_group(
                 args.db,
                 args.group_id,
@@ -638,7 +648,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     analyze = unknown_actions.add_parser(
         "analyze", help="describe structure across distinct retained samples"
     )
-    analyze.add_argument(
+    mode = analyze.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--variants",
+        action="store_true",
+        help="compare structural variants and field presence across retained groups",
+    )
+    mode.add_argument(
         "--columns",
         action="store_true",
         help="inspect bounded CSV, TSV and pipe interpretations without showing cell values",
