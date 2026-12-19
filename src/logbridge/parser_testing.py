@@ -14,6 +14,7 @@ from logbridge.parsers import ParseError
 from logbridge.parsers.declarative import DeclarativeParser
 from logbridge.parsers.registry import PARSERS, ParserRegistry
 from logbridge.records import record_body
+from logbridge.tabular import columns
 from logbridge.unknown_analysis import column_values
 
 # Small, packaged negative controls, including one example per built-in format.
@@ -40,7 +41,12 @@ _CONVERT = {
 
 def _differences(draft, raw, event) -> list[str]:
     """Compare against tokenizer positions independently of generated extraction."""
-    values = column_values(raw)
+    extraction = draft.definition.extraction
+    values = (
+        columns(raw, extraction.delimiter)
+        if extraction.kind == "csv"
+        else column_values(raw)
+    )
     errors = []
     for item in draft.mappings:
         target = item.target
@@ -99,6 +105,8 @@ def run_parser_tests(
         ],
         "samples": [],
     }
+    if draft.definition.schema_version == 2:
+        result["selection"] = "explicit" if draft.definition.explicit_only else "flow"
     collisions = set()
     for i, raw in enumerate(records):
         row = {
@@ -109,11 +117,12 @@ def run_parser_tests(
             "unmapped_tokens": 0,
         }
         result["samples"].append(row)
-        if not parser.detect(raw):
+        if not draft.definition.explicit_only and not parser.detect(raw):
             result["detection_misses"] += 1
             row["status"] = "detection_miss"
             continue
-        collisions.update(p.parser_id for p in others if p.detect(raw))
+        if not draft.definition.explicit_only:
+            collisions.update(p.parser_id for p in others if p.detect(raw))
         try:
             event = parser.parse(raw)
         except ParseError as error:

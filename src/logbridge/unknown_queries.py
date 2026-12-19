@@ -8,10 +8,12 @@ from pathlib import Path
 from threading import Lock
 
 from logbridge.candidate_mapping import MAPPING_TARGETS, suggest_mappings
+from logbridge.mapping_validation import mapping_report
 from logbridge.parser_generation import detection_options
 from logbridge.registry_storage import has_registry
 from logbridge.storage import connect_read_only, has_events_table
-from logbridge.unknown_analysis import analyze_page
+from logbridge.tabular import PositionSchema
+from logbridge.unknown_analysis import analyze_page, native_layouts
 from logbridge.unknown_storage import (
     MAX_SAMPLES_PER_GROUP,
     has_unknown_groups,
@@ -127,6 +129,7 @@ def structure(page: dict) -> dict:
             if key in report
         },
         "revision": page["revision"],
+        "native": native_layouts([s["raw_record"] for s in page["samples"]]),
         "fields": [
             {key: field[key] for key in field_keys if key in field}
             for field in report["fields"]
@@ -134,9 +137,13 @@ def structure(page: dict) -> dict:
     }
 
 
-def suggestions(page: dict) -> dict:
+def suggestions(page: dict, schema: PositionSchema | None = None) -> dict:
     """Attach observed types to abstentions from the same analysis as the mapper."""
-    report = analyze_page(page, mapping_evidence=True)
+    report = (
+        mapping_report(page, schema)
+        if schema
+        else analyze_page(page, mapping_evidence=True)
+    )
     result = suggest_mappings(report)
     for item in result["unresolved"]:
         item["types"] = report["fields"][item["position"]]["types"]
@@ -144,7 +151,15 @@ def suggestions(page: dict) -> dict:
         "group_id": report["group_id"],
         "revision": page["revision"],
         "targets": list(MAPPING_TARGETS),
-        "detection": detection_options(report),
+        "detection": detection_options(report)
+        if schema is None
+        else {
+            "layout": "positional",
+            "delimiter": schema.delimiter,
+            "support": report["distinct_samples"],
+            "column_count": len(report["fields"]),
+            "mode": "flow" if schema.automatic else "explicit",
+        },
         **result,
     }
 

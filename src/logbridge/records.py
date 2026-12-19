@@ -4,6 +4,7 @@ import re
 
 from logbridge.parsers import ParseError
 
+MAX_FIELDS = 64
 MAX_RECORD_BYTES = 65536
 _CONTROLS = re.compile(r"[\x00-\x08\x0a-\x1f\x7f-\x9f\u2028\u2029]")
 

@@ -1,4 +1,4 @@
-"""Build review-only schema v1 drafts from a trusted read-only sample snapshot."""
+"""Build review-only versioned drafts from a trusted read-only sample snapshot."""
 
 import json
 import re
@@ -7,12 +7,18 @@ from dataclasses import dataclass
 from hashlib import sha256
 
 from logbridge.mapping_evidence import ACTION_VALUES, OUTCOME_VALUES
-from logbridge.mapping_validation import Assignment, InvalidDraft, validate_mappings
+from logbridge.mapping_validation import (
+    Assignment,
+    InvalidDraft,
+    mapping_report,
+    validate_mappings,
+)
 from logbridge.normalization import parse_network_protocol
 from logbridge.parsers.definition import MAX_FIELDS, ParserDefinition, parse_definition
 from logbridge.parsers.registry import PARSERS, ParserRegistry
 from logbridge.records import record_body
-from logbridge.unknown_analysis import analyze_page, column_values
+from logbridge.tabular import PositionSchema, columns
+from logbridge.unknown_analysis import column_values
 
 _TYPES = {
     "source_ip": "ip",
@@ -61,6 +67,7 @@ class ParserSettings:
     contains: tuple[str, ...]
     confirm_metadata: bool
     confirm_detection: bool
+    positional: PositionSchema | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -221,22 +228,52 @@ def generate_parser(
         raise GenerationError(
             "invalid_version", "Use a numeric version such as 1.0.0 or 1.0.0-beta.1."
         )
-    validation = validate_mappings(page, mappings)
+    schema = settings.positional
+    validation = validate_mappings(page, mappings, schema)
     if not validation["valid"]:
         issue = validation["errors"][0]
         raise GenerationError(issue["code"], issue["message"], issue["position"])
-    report = analyze_page(page, mapping_evidence=True)
-    rows = [column_values(s["raw_record"]) for s in page["samples"]]
-    detect = _detection(report, settings, rows)
+    report = mapping_report(page, schema)
+    rows = [
+        columns(s["raw_record"], schema.delimiter)
+        if schema
+        else column_values(s["raw_record"])
+        for s in page["samples"]
+    ]
     ordered = tuple(sorted(mappings, key=lambda m: m.position))
     separator = report["delimiter"]
     keyed = report["layout"] == "key_value"
-    names = [m.key or f"field_{m.position}" for m in ordered]
-    extract = (
-        {"kind": "key_value", "separator": separator, "assignment": "="}
-        if keyed
-        else {"kind": "delimited", "delimiter": separator, "fields": names}
-    )
+    names = [m.key if m.key and not schema else f"field_{m.position}" for m in ordered]
+    if schema:
+        if settings.prefix or settings.contains:
+            raise GenerationError(
+                "unsafe_detection", "Positional schemas cannot use literal conditions."
+            )
+        detect = {"mode": "flow" if schema.automatic else "explicit"}
+        extract = {
+            "kind": "csv",
+            "delimiter": separator,
+            "fields": names,
+            "headers": list(schema.labels(len(names))),
+        }
+    else:
+        detect = _detection(report, settings, rows)
+        extract = (
+            {"kind": "key_value", "separator": separator, "assignment": "="}
+            if keyed
+            else {"kind": "delimited", "delimiter": separator, "fields": names}
+        )
+        for sample, values in zip(page["samples"], rows, strict=True):
+            line = record_body(sample["raw_record"])
+            expected = [
+                (m.key + "=" if m.key else "") + value
+                for m, value in zip(ordered, values, strict=True)
+            ]
+            if line.split(separator, MAX_FIELDS) != expected:
+                raise GenerationError(
+                    "unsupported_extraction",
+                    "Literal splitting would shift fields. Check embedded separators, quoting or repeated spaces.",
+                )
     mapped = []
     for m in ordered:
         if m.target is None:
@@ -249,19 +286,8 @@ def generate_parser(
             )
         mapped.append(_mapping(m, names[m.position], {row[m.position] for row in rows}))
 
-    for sample, values in zip(page["samples"], rows, strict=True):
-        line = record_body(sample["raw_record"])
-        expected = [
-            (m.key + "=" if m.key else "") + value
-            for m, value in zip(ordered, values, strict=True)
-        ]
-        if line.split(separator, MAX_FIELDS) != expected:
-            raise GenerationError(
-                "unsupported_extraction",
-                "Literal splitting would shift fields. Check embedded separators, quoting or repeated spaces.",
-            )
     data = {
-        "schema_version": 1,
+        "schema_version": 2 if schema else 1,
         "parser_id": settings.parser_id,
         "name": settings.name,
         "version": settings.version,

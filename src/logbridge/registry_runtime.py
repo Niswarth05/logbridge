@@ -75,7 +75,7 @@ def approved_definition(
         or len(raw) > MAX_DEFINITION_BYTES
         or sha256(raw).hexdigest() != stored
         or stored != digest
-        or schema != 1
+        or schema not in (1, 2)
         or audits != 2
     ):
         raise RegistryError(
@@ -88,7 +88,7 @@ def approved_definition(
         raise RegistryError(
             "invalid_definition", "Registered definition failed schema validation."
         ) from error
-    if (spec.parser_id, spec.version) != (name, version):
+    if (spec.parser_id, spec.version, spec.schema_version) != (name, version, schema):
         raise RegistryError(
             "invalid_identity", "Definition identity does not match its registration."
         )
@@ -111,7 +111,16 @@ def validate_selection(
         detector = DeclarativeParser(spec)
         terms = set(spec.contains)
         if any(detector.detect(record) for record in DETECTION_CONTROLS) or any(
-            other.prefix == spec.prefix
+            not spec.explicit_only
+            and not other.explicit_only
+            and other.prefix == spec.prefix
+            and (
+                spec.schema_version == 1
+                or (
+                    spec.extraction.delimiter == other.extraction.delimiter
+                    and len(spec.extraction.fields) == len(other.extraction.fields)
+                )
+            )
             and (terms.issubset(other.contains) or terms.issuperset(other.contains))
             for other in specs.values()
         ):

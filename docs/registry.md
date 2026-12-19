@@ -4,7 +4,7 @@
 
 ## States and evidence
 
-- **Generated** means the server produced deterministic schema v1 JSON and validated it with the existing declarative loader.
+- **Generated** means the server produced deterministic schema v1 or v2 JSON and validated it with the existing declarative loader.
 - **Tested** means all retained samples parsed without field mismatches, and the bounded controls and collision checks passed. The test returns an aggregate summary and a short-lived review token. No write occurs.
 - **Approved** records an explicit local decision and any warning acknowledgement. LogBridge has no login system. A local process with access to the API can complete the same workflow. No reviewer identity is inferred.
 - **Registered** means the definition and approval committed together. Each parser ID and version pair is immutable through the application. Use another version to review a change. Source sample eviction does not remove a registered version.
@@ -93,3 +93,9 @@ A snapshot holds at most 64 active registered versions plus built-ins and up to 
 ## Historical samples
 
 Activation alone never derives historical events. [Historical reprocessing](reprocessing.md) requires a separate preview and confirmation with an active registered version. Any global registry revision change invalidates pending results, including switching away and back to the original version.
+
+### Native column versions
+
+Approval binds the delimiter, header input, selection mode and exact mappings to the review receipt. Registration rechecks the current samples, definition digest and controls. For v2, approval of an explicit-only version allows selection by name after activation. It adds no automatic match. Historical review uses the named active version and runs the normal decoder and required conversions. Flow detectors with the same delimiter and width under different IDs are conservatively treated as conflicting. The registration comparison is bounded to 256 other versions in the empty-prefix bucket. The active runtime still checks all matches.
+
+The first successful v2 registration against an original v1-only archive widens the version constraint under the same immediate transaction. SQLite requires foreign-key enforcement disabled on that private connection during the parent-table rebuild. The application copies existing rows unchanged, restores the prefix index and checks foreign keys before committing. Unexpected custom indexes or triggers on that table block the upgrade. Any failure rolls the entire registration back. Reads, testing and exports never initiate migration. Event JSON, digests, retained samples, approvals and historical links stay intact. Older binaries cannot load active v2 definitions.

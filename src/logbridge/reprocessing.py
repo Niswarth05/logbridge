@@ -13,6 +13,7 @@ from uuid import uuid4
 from logbridge.collector import parse_message
 from logbridge.event import Event
 from logbridge.parsers import ParseError, Parser
+from logbridge.parsers.declarative import DeclarativeParser
 from logbridge.registry_runtime import snapshot
 from logbridge.registry_state import RegistryError, active_versions
 from logbridge.reprocessing_storage import find_batch, previous, save_batch
@@ -41,7 +42,10 @@ class _Miss(ParseError):
 
 def _parse(parser: Parser, sample: dict) -> Event:
     def detected(raw: str) -> Event:
-        if not parser.detect(raw):
+        explicit = (
+            isinstance(parser, DeclarativeParser) and parser.definition.explicit_only
+        )
+        if not explicit and not parser.detect(raw):
             raise _Miss()
         return parser.parse(raw)
 

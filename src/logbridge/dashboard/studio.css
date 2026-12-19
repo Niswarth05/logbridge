@@ -239,3 +239,19 @@
 @media (max-width: 620px) {
   .detail-grid.batch-source { grid-template-columns: minmax(0, 1fr); }
 }
+.column-grid { display: grid; gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.column-form { border-bottom: 1px solid var(--rule); }
+.column-form :is(textarea, select) { width: 100%; min-width: 0; }
+.column-form textarea {
+  resize: vertical;
+  font: 13px/1.6 var(--mono);
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--ink);
+}
+.column-form .draft-status { padding: 0; }
+.column-form .draft-status:empty { display: none; }
+@container (max-width: 620px) {
+  .column-grid { grid-template-columns: minmax(0, 1fr); }
+}

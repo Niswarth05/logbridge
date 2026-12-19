@@ -2,7 +2,7 @@
 
 import json
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, TypeVar
 
 from fastapi import APIRouter, Query, Request
 from fastapi import Path as PathParameter
@@ -21,6 +21,7 @@ from logbridge.mapping_validation import Assignment, InvalidDraft, validate_mapp
 from logbridge.parser_generation import GenerationError, ParserSettings, generate_parser
 from logbridge.parsers.definition import MAX_FIELDS, DefinitionError
 from logbridge.registration import RegistrationService, Review
+from logbridge.tabular import PositionSchema
 from logbridge.unknown_queries import (
     DiscoveryIndex,
     draft_snapshot,
@@ -32,6 +33,7 @@ from logbridge.unknown_queries import (
 )
 from logbridge.unknown_storage import MAX_SAMPLES_PER_GROUP
 
+_RequestModel = TypeVar("_RequestModel", bound=BaseModel)
 _GroupId = Annotated[str, PathParameter(min_length=1, max_length=128)]
 
 
@@ -59,9 +61,31 @@ class _Choice(BaseModel):
     target: str | None = Field(max_length=32)
 
 
+class _Columns(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    delimiter: str = Field(min_length=1, max_length=1)
+    header: str = Field(max_length=8192)
+    automatic: bool
+    confirmed: bool
+
+    def schema(self) -> PositionSchema:
+        if not self.confirmed:
+            raise InvalidDraft(
+                "Confirm the delimiter and column names before continuing."
+            )
+        return PositionSchema(self.delimiter, self.header, self.automatic)
+
+
+class _InspectColumns(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    revision: str = Field(pattern="^[0-9a-f]{64}$")
+    positional: _Columns
+
+
 class _Draft(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     revision: str = Field(pattern="^[0-9a-f]{64}$")
+    positional: _Columns | None = None
     mappings: list[_Choice] = Field(min_length=1, max_length=MAX_FIELDS)
 
     def assignments(self) -> list[Assignment]:
@@ -89,6 +113,7 @@ class _Generate(_Draft):
         return ParserSettings(
             **self.settings.model_dump(exclude={"contains"}),
             contains=tuple(self.settings.contains),
+            positional=self.positional.schema() if self.positional else None,
         )
 
 
@@ -170,11 +195,15 @@ def unknown_routes(database: Path, token: str, upload_limit: int) -> APIRouter:
         if isinstance(page, JSONResponse):
             return page
         try:
-            return validate_mappings(page, draft.assignments())
+            return validate_mappings(
+                page,
+                draft.assignments(),
+                draft.positional.schema() if draft.positional else None,
+            )
         except InvalidDraft as exc:
             raise ImportFailure(422, "invalid_mapping", str(exc)) from exc
 
-    async def read_draft(request: Request, model: type[_Draft]) -> _Draft:
+    async def read_draft(request: Request, model: type[_RequestModel]) -> _RequestModel:
         _validate_mutation(request, token, operation="Mapping validation")
         if _media_type(request) != "application/json":
             raise ImportFailure(
@@ -194,6 +223,22 @@ def unknown_routes(database: Path, token: str, upload_limit: int) -> APIRouter:
                 "Check the sample revision, field assignments and required settings.",
             ) from None
         return draft
+
+    def review_columns(group_id: str, draft: _InspectColumns):
+        page = read(group_id, _Snapshot(revision=draft.revision))
+        if isinstance(page, JSONResponse):
+            return page
+        try:
+            return suggestions(page, draft.positional.schema())
+        except InvalidDraft as error:
+            raise ImportFailure(422, "invalid_columns", str(error)) from error
+
+    @router.post("/{group_id}/columns", response_model=dict)
+    async def columns(group_id: _GroupId, request: Request):
+        """Review a confirmed positional interpretation without saving it."""
+        return await run_in_threadpool(
+            review_columns, group_id, await read_draft(request, _InspectColumns)
+        )
 
     @router.post("/{group_id}/validate-mappings", response_model=dict)
     async def validate(group_id: _GroupId, request: Request):

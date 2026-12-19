@@ -432,6 +432,7 @@ def _unknown_action(args: argparse.Namespace, command: argparse.ArgumentParser) 
                 args.db,
                 args.group_id,
                 mapping_evidence=args.unknown_action == "suggest",
+                native=args.unknown_action == "analyze" and args.columns,
             )
         else:
             result = inspect_unknown(
@@ -636,6 +637,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     show.add_argument("group_id")
     analyze = unknown_actions.add_parser(
         "analyze", help="describe structure across distinct retained samples"
+    )
+    analyze.add_argument(
+        "--columns",
+        action="store_true",
+        help="inspect bounded CSV, TSV and pipe interpretations without showing cell values",
     )
     suggest = unknown_actions.add_parser(
         "suggest",

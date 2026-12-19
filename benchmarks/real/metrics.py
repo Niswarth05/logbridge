@@ -26,9 +26,9 @@ def matches_field(actual: dict, name: str, expected: object) -> bool:
     return actual[name] == expected and type(actual[name]) is type(expected)
 
 
-def evaluate(rows: list[Record], registry=PARSERS) -> dict:
+def evaluate(rows: list[Record], registry=PARSERS, *, selection: str = "auto") -> dict:
     """Score detector choice separately from event production and exact values."""
-    parse = record_parser("auto", registry)
+    parse = record_parser(selection, registry)
     detectors = [factory() for factory in registry.values()]
     counts = Counter(
         total=len(rows),
@@ -164,7 +164,9 @@ def scores(counts: Counter) -> dict:
     }
 
 
-def mapping(cohorts: dict[str, list[Record]], adapted: bool = False) -> dict:
+def mapping(
+    cohorts: dict[str, list[Record]], adapted: bool = False, *, review=None
+) -> dict:
     """Preassigned source-schema roles. Score once per position, never once per copy."""
     cases = []
     for name, rows in cohorts.items():
@@ -251,7 +253,11 @@ def mapping(cohorts: dict[str, list[Record]], adapted: bool = False) -> dict:
         )[:16]
         if len(examples) < 2:
             raise ValueError(f"Missing mapping evidence for {name} {label}")
-        report = suggest_mappings(analyze_samples(examples, mapping_evidence=True))
+        report = (
+            review(name, examples)
+            if review
+            else suggest_mappings(analyze_samples(examples, mapping_evidence=True))
+        )
         predicted = {
             field["position"]: field["target"] for field in report["suggested"]
         }

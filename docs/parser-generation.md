@@ -8,7 +8,7 @@ Start with the [synthetic discovery walkthrough](../README.md#explore-unknown-gr
 | --- | --- |
 | Mapping validation | Each selected target is compatible with all distinct, aligned sample bodies. A human still needs to establish its role. |
 | Generation | The server reconstructs the mappings and builds deterministic JSON from the retained evidence and explicit settings. |
-| Definition validation | The same version 1 loader as the CLI checks the generated UTF-8 bytes before Studio displays the definition. |
+| Definition validation | The same versioned loader as the CLI checks the generated UTF-8 bytes before Studio displays the definition. |
 | Testing | The existing declarative engine runs in memory. A pass applies only to the selected revision, tested controls and known parsers. |
 | Export | **Copy definition** and **Download JSON** transfer the draft to the local clipboard or a file. They do not change the running service. |
 | Approval and registration | After a passing test, [review and register](registry.md) explicitly to save one inactive version. |
@@ -20,7 +20,30 @@ Choose a unique lowercase parser ID such as `demo-firewall`, a display name and 
 
 Enter and confirm the category, event type and source type yourself. Independently review and confirm the detection rule. Changing either section clears its confirmation. **Generate definition** runs the server-side checks. Use **Edit configuration** to revise settings and regenerate, or **Edit mappings** to return to field decisions. Leaving the workflow discards the in-memory draft. Save any needed definition explicitly before leaving.
 
-## Detection policy
+## Review native columns
+
+Open **Columns** on a group containing only data rows. The independent [column analysis](unknown-records.md#native-column-analysis) can find a consistent tabular layout even when Structure reports mixed delimiters. Resolve competing candidates deliberately. The server requires two distinct complete bodies with a consistent width. Fingerprint groups are never merged.
+
+- Leave the header blank for numbered positions or paste a single header in the chosen dialect. Confirm its order against the source specification. For label matching only, spaces become underscores. The existing field vocabulary and type checks apply. No address direction comes from position.
+- For Zeek, paste a tab-separated `#fields` declaration. A leading `#separator \x09` is supported. The other recognized declarations are `#set_separator`, `#empty_field`, `#unset_field`, `#path`, `#open` and `#types`. Each can appear once. The type count must agree with the width. Only the names become labels. Metadata cannot configure conversions, choose roles, change the selected separator or replace placeholders. Supply up to eight lines and 8,192 characters. Keep data, comments and closing notices out of this input.
+- The [synthetic TSV](../datasets/samples/native-columns.tsv) uses the header below. Assign the first four roles manually from the known originator and responder schema. Accept the protocol suggestion. Keep the final label cell intact. Numeric epoch conversion, Zeek backslash decoding and automatic expansion of space-separated suffixes are unsupported.
+
+```text
+#separator \x09
+#fields	id.orig_h	id.orig_p	id.resp_h	id.resp_p	proto	labels
+```
+
+**Explicit selection only** is the default. **Automatic · Network flow** requires two validated IPs, both ports and a supported protocol. Review the [v2 constraints](parser-definitions.md#version-2) before confirming. A matching control from a second fingerprint can block automatic approval even when the groups belong to one real format. Return to Columns and use explicit selection if that happens.
+
+For the API, read `GET /analysis` and inspect `native`. Use the same origin, token, body limit and group path as the local API below. Submit `POST /columns` with the current `revision` and the following `positional` object. The response includes suggestions, abstentions, types and selection mode. No source rows are returned.
+
+```json
+{"delimiter": ",", "header": "SRC,DST,Destination Port,Protocol,Note,Spare", "automatic": false, "confirmed": true}
+```
+
+Keep this object under `positional` on validation, generation, test and registration requests. Include every assignment with its exact zero-based position and supplied label, or null for an unlabeled position. Supply an empty `settings.prefix` and empty `settings.contains` array. The server reconstructs evidence at every step. Decisions identify accepted suggestions, overrides, manual assignments and unmapped fields. Only confirmed header names enter exported definitions. Never paste sensitive values into labels.
+
+## Version 1 detection policy
 
 All records must have one aligned layout and separator with at least two distinct bodies. Duplicates contribute to test totals but add no detection evidence.
 
@@ -31,7 +54,7 @@ All records must have one aligned layout and separator with at least two distinc
 
 ## Mapping and extraction limits
 
-Generated key-value definitions use the observed separator and `=`. Delimited definitions use `field_0`, `field_1` and so on. Each mapped field is required. Unassigned keys and positions survive as unmapped fields, and bare key-value markers survive as unmapped tokens. The original log and line ending are preserved. Generation blocks layouts where literal splitting differs from the aligned evidence, including quoted delimiters and repeated spaces that would shift positions. A bare key-value marker cannot be mapped.
+Generated key-value definitions use the observed separator and `=`. Delimited definitions use `field_0`, `field_1` and so on. Each mapped field is required. Unassigned keys and positions survive as unmapped fields, and bare key-value markers survive as unmapped tokens. The original log and line ending are preserved. Version 1 blocks layouts where literal splitting differs from the aligned evidence, including quoted delimiters and repeated spaces that would shift positions. A bare key-value marker cannot be mapped.
 
 Both endpoint roles use `ip` for addresses and `port` for ports. HTTP status uses the integer target. Protocol, action and authentication outcome use explicit enums with [approved translations](candidate-mapping.md#translation-boundaries). The definition lists upper- and lowercase spellings and compatible observed mixed-case variants. A new spelling outside those exact translations may fail. Arbitrary client translations are rejected.
 

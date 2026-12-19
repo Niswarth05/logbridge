@@ -7,8 +7,10 @@ from pathlib import Path
 
 from logbridge.fingerprint import FINGERPRINT_VERSION, SEPARATORS, iter_tokens
 from logbridge.mapping_evidence import EVIDENCE_VERSION, validation_counts
+from logbridge.parsers import ParseError
 from logbridge.parsers.definition import MAX_FIELDS
 from logbridge.records import record_body
+from logbridge.tabular import DELIMITERS, PositionSchema, columns, valid_headers
 from logbridge.unknown_storage import MAX_SAMPLES_PER_GROUP, inspect_unknown
 
 _MAX_LITERAL_LENGTH = 64
@@ -173,12 +175,18 @@ def analyze_samples(
 
 
 def analyze_group(
-    path: Path, group_id: str, *, mapping_evidence: bool = False
+    path: Path, group_id: str, *, mapping_evidence: bool = False, native: bool = False
 ) -> dict[str, object] | None:
     """Analyze all retained samples in one read-only snapshot without publishing rows."""
     page = inspect_unknown(path, group_id, limit=MAX_SAMPLES_PER_GROUP)
     if page is None:
         return None
+    if native:
+        return {
+            "group_id": group_id,
+            "fingerprint_version": page["group"]["fingerprint_version"],
+            **native_layouts([s["raw_record"] for s in page["samples"]]),
+        }
     return analyze_page(page, mapping_evidence=mapping_evidence)
 
 
@@ -199,3 +207,121 @@ def analyze_page(page: dict, *, mapping_evidence: bool = False) -> dict[str, obj
         "occurrences": group["occurrences"],
         **analysis,
     }
+
+
+def _decoded(value: str, key: str | None) -> _Field:
+    """Classify one decoded cell without splitting embedded spaces or delimiters."""
+    if not value:
+        return _Field(key)
+    token = next(iter_tokens(value))
+    shape = (
+        token[0]
+        if token[1] == value and token[0] in {"timestamp", "number", "ip"}
+        else "text"
+    )
+    return _Field(key, _value_type(shape, value), value)
+
+
+def _native_rows(records: Sequence[str], delimiter: str) -> list[tuple[str, ...]]:
+    if len(records) > MAX_SAMPLES_PER_GROUP:
+        raise ValueError("Sample count exceeds the retention limit.")
+    return [
+        columns(body, delimiter) for body in sorted({record_body(r) for r in records})
+    ]
+
+
+def native_layouts(records: Sequence[str]) -> dict:
+    """Inspect independent CSV dialects without inferring a header or changing v1."""
+    if len(records) > MAX_SAMPLES_PER_GROUP:
+        raise ValueError("Sample count exceeds the retention limit.")
+    candidates = []
+    issues = []
+    for delimiter in DELIMITERS:
+        if not any(delimiter in r for r in records):
+            continue
+        try:
+            rows = _native_rows(records, delimiter)
+        except ParseError as error:
+            issues.append({"delimiter": delimiter, "message": str(error)})
+            continue
+        widths = Counter(len(row) for row in rows)
+        if max(widths) < 2:
+            continue
+        if len(widths) != 1:
+            issues.append(
+                {
+                    "delimiter": delimiter,
+                    "widths": dict(widths),
+                    "message": "Inconsistent column counts.",
+                }
+            )
+            continue
+        fields = []
+        for i, values in enumerate(zip(*rows, strict=True)):
+            types = Counter(_decoded(v, None).kind for v in values)
+            fields.append(
+                {
+                    "position": i,
+                    "types": dict(sorted(types.items())),
+                    "empty": values.count(""),
+                    "support": len(rows),
+                }
+            )
+        candidates.append(
+            dict(
+                delimiter=delimiter,
+                column_count=len(fields),
+                fields=fields,
+                support=len(rows),
+                possible_headers=sum(valid_headers(row) for row in rows),
+            )
+        )
+    if not candidates:
+        status = "conflicting_layouts" if issues else "unsupported"
+    elif len(candidates) > 1:
+        status = "ambiguous_layout"
+    elif candidates[0]["support"] < 2:
+        status = "insufficient_evidence"
+    else:
+        status = "inferred"
+    return {"status": status, "candidates": candidates, "issues": issues}
+
+
+def positional_report(page: dict, schema: PositionSchema) -> dict:
+    """Rebuild aligned evidence only after an operator has chosen a dialect."""
+    if page["group"]["fingerprint_version"] != FINGERPRINT_VERSION or page[
+        "total"
+    ] != len(page["samples"]):
+        raise ValueError("Unsupported or incomplete evidence.")
+    records = [s["raw_record"] for s in page["samples"]]
+    rows = _native_rows(records, schema.delimiter)
+    count = len(rows)
+    if count < 2 or len(rows[0]) < 2 or len({len(row) for row in rows}) != 1:
+        raise ParseError(
+            "Choose a consistent delimiter with at least two distinct records and two columns."
+        )
+    names = schema.labels(len(rows[0]))
+    if names in rows or (
+        schema.delimiter == "\t" and any(row[0].startswith("#") for row in rows)
+    ):
+        raise ParseError(
+            "Select a data-only group. Supply headers and metadata separately."
+        )
+    fields = []
+    for i, values in enumerate(zip(*rows, strict=True)):
+        key = names[i] if names else None
+        fields.append(_column(i, tuple(_decoded(v, key) for v in values), True))
+    return dict(
+        group_id=page["group"]["group_id"],
+        status="inferred",
+        layout="positional",
+        retained_samples=len(records),
+        distinct_samples=count,
+        duplicate_samples=len(records) - count,
+        layout_support=count,
+        delimiter=schema.delimiter,
+        delimiter_support={schema.delimiter: count},
+        evidence_version=EVIDENCE_VERSION,
+        key_support=dict.fromkeys(names, count),
+        fields=fields,
+    )

@@ -3,7 +3,8 @@ import { api, node } from "./ui.js";
 import { button, sectionHeader, table, types } from "./studio-ui.js";
 
 function rowFor(field, targets, distinct, changed) {
-  const name = field.key ?? "Position " + field.position;
+  const name = field.column ? "Column " + field.position + (field.key ? " · " + field.key : "")
+    : field.key ?? "Position " + field.position;
   const select = node("select");
   select.setAttribute("aria-label", "Target for " + name);
   select.autocomplete = "off";
@@ -73,7 +74,8 @@ function rowFor(field, targets, distinct, changed) {
 }
 
 export function editMappings(container, body, report, fields, base, signal, cancel) {
-  const head = sectionHeader("Edit mappings", "Review targets against " + report.distinct_samples +
+  if (report.positional) fields = fields.map(field => ({ ...field, column: true }));
+  const head = sectionHeader(report.positional ? "Map columns" : "Edit mappings", "Review targets against " + report.distinct_samples +
     " distinct samples. Changes stay in this tab until you leave.");
   const actions = node("div", "mapping-toolbar");
   const bulk = button("Accept all compatible", () => {
@@ -178,7 +180,7 @@ export function editMappings(container, body, report, fields, base, signal, canc
     try {
       const { token } = await api("/imports/csrf", { signal });
       const result = await api(base + "/validate-mappings", {
-        signal, token, json: { revision: report.revision, mappings },
+        signal, token, json: { revision: report.revision, mappings, positional: report.positional },
       });
       if (signal.aborted) return;
       request = null;

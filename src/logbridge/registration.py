@@ -18,6 +18,8 @@ from logbridge.registry_storage import (
     detection_conflicts,
     existing_registration,
     insert_registration,
+    legacy_registry,
+    upgrade_registry,
 )
 from logbridge.storage import connect_read_only
 from logbridge.unknown_queries import load_draft_snapshot
@@ -32,6 +34,14 @@ class Review:
     mappings: tuple[Assignment, ...]
     settings: ParserSettings
     definition_sha256: str
+
+
+def _review_data(review: Review) -> dict:
+    """Keep v1 receipt and persisted retry hashes compatible across upgrades."""
+    data = asdict(review)
+    if review.settings.positional is None:
+        del data["settings"]["positional"]
+    return data
 
 
 def _hash(value: object) -> str:
@@ -99,7 +109,7 @@ class RegistrationService:
         self._key = secrets.token_bytes(32)
 
     def _sign(self, nonce: str, review: Review, evidence: str, summary: dict) -> str:
-        material = _hash([nonce, asdict(review), evidence, summary])
+        material = _hash([nonce, _review_data(review), evidence, summary])
         return hmac.digest(self._key, material.encode(), "sha256").hex()
 
     def test(self, review: Review, preview_index: int | None = None) -> dict:
@@ -142,11 +152,17 @@ class RegistrationService:
                 "invalid_notes", "Use up to 1,000 printable characters for notes.", 422
             )
         key = (review.settings.parser_id, review.settings.version)
-        fingerprint = _hash([asdict(review), review_token, acknowledge_warnings, notes])
+        fingerprint = _hash(
+            [_review_data(review), review_token, acknowledge_warnings, notes]
+        )
         uri = self.path.absolute().as_uri() + "?mode=rw"
         with closing(sqlite3.connect(uri, uri=True)) as db, db:
             db.row_factory = sqlite3.Row
-            db.execute("PRAGMA foreign_keys=ON")
+            # SQLite requires foreign keys off before BEGIN for a parent table rebuild.
+            migrate = review.settings.positional is not None and legacy_registry(db)
+            db.execute(
+                "PRAGMA foreign_keys=OFF" if migrate else "PRAGMA foreign_keys=ON"
+            )
             db.execute("BEGIN IMMEDIATE")
             prior = existing_registration(db, key, fingerprint)
             if prior:
@@ -185,7 +201,13 @@ class RegistrationService:
                     "Acknowledge the validation warnings before approving.",
                     422,
                 )
+            if migrate:
+                upgrade_registry(db)
             saved = insert_registration(
                 db, draft, summary, notes, acknowledge_warnings, fingerprint
             )
+            if migrate and db.execute("PRAGMA foreign_key_check").fetchone():
+                raise RegistryError(
+                    "invalid_registry", "Registry references failed migration checks."
+                )
             return {**saved, "replayed": False}

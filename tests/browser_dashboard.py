@@ -28,6 +28,7 @@ from selenium.webdriver.support import expected_conditions
 from selenium.webdriver.support.select import Select
 from selenium.webdriver.support.ui import WebDriverWait
 
+from browser_columns import check_columns
 from browser_generation import check_generation
 from browser_registry import check_registry
 from browser_studio import check_studio
@@ -708,6 +709,9 @@ def main() -> None:
                 options.cli.absolute(),
                 temp,
                 options.screenshots,
+            )
+            check_columns(
+                driver, server, options.cli.absolute(), temp, options.screenshots
             )
             check_only_loopback_requests(driver)
     print(

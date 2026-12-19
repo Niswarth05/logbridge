@@ -1,10 +1,11 @@
 import { renderHistory, renderReprocessing } from "./reprocessing.js";
+import { reviewColumns } from "./columns.js";
 import { editMappings } from "./mapping-editor.js";
 import { button, sectionHeader, table, types } from "./studio-ui.js";
 import { api, node, pageHeading, stateNote } from "./ui.js";
 
 const endpoint = "/unknown/groups";
-const sections = ["Overview", "Samples", "Structure", "Suggested mappings", "Reprocess samples"];
+const sections = ["Overview", "Samples", "Structure", "Columns", "Suggested mappings", "Reprocess samples"];
 const evidenceNames = {
   valid_ip: "Valid IP addresses", valid_port: "Valid ports", valid_http_status: "Valid HTTP codes",
   recognized_protocol: "Recognized protocols", recognized_action: "Recognized actions",
@@ -170,6 +171,8 @@ function structure(report) {
     ["Assignment", report.assignment || "None"], ["Positions", report.fields.length],
   ])];
   for (const message of report.warnings) contents.push(stateNote(message));
+  if (report.native?.candidates.length) contents.push(node("p", "draft-caption",
+    "Open Columns to review CSV, TSV or pipe layouts with quoted fields and optional headers."));
   if (report.fields.length) contents.push(table("Structural evidence",
     ["Position", "Original field", "Observed types", "Support", "Distinct values", "Variation"],
     report.fields.map((field) => [
@@ -257,12 +260,19 @@ function inspect(container, group, signal) {
       return;
     }
     body.append(stateNote("Loading " + name.toLowerCase() + "…"));
-    const suffix = { Samples: "samples", Structure: "analysis", "Suggested mappings": "suggestions" }[name];
+    const suffix = { Samples: "samples", Structure: "analysis", Columns: "analysis", "Suggested mappings": "suggestions" }[name];
     const query = new URLSearchParams({ revision: group.revision });
     if (offset !== null) query.set("offset", offset);
     try {
       const result = await api(base + "/" + suffix + "?" + query, { signal: controller.signal });
       if (controller.signal.aborted) return;
+      if (name === "Columns") {
+        reviewColumns(body, result, base, controller.signal, (review) => {
+          const fields = [...review.suggested, ...review.unresolved].sort((a, b) => a.position - b.position);
+          editMappings(container, body, review, fields, base, controller.signal, () => show(name));
+        });
+        return;
+      }
       const content = name === "Samples"
         ? samples(result, () => show("Samples"), (next) => show("Samples", next))
         : name === "Structure" ? structure(result) : mappings(result, (fields) => {

@@ -6,14 +6,19 @@ from datetime import datetime
 from ipaddress import ip_address
 
 from logbridge.event import Event, IPAddress
-from logbridge.normalization import normalize_iso_timestamp, parse_port
+from logbridge.normalization import (
+    normalize_iso_timestamp,
+    parse_network_protocol,
+    parse_port,
+)
 from logbridge.parsers import ParseError, Parser
 from logbridge.parsers.definition import (
     MAX_FIELDS,
     FieldMapping,
     ParserDefinition,
 )
-from logbridge.records import record_body
+from logbridge.records import MAX_RECORD_BYTES, record_body
+from logbridge.tabular import columns
 
 _INTEGER = re.compile(r"[+-]?[0-9]{1,19}")
 _TIMESTAMP = re.compile(
@@ -100,8 +105,52 @@ class DeclarativeParser(Parser[_ExtractedRecord]):
             literal in line for literal in self.definition.contains
         )
 
+    def _native_fields(self, raw_log: str) -> _ExtractedRecord:
+        spec = self.definition.extraction
+        assert spec.delimiter is not None
+        parts = columns(raw_log, spec.delimiter)
+        if parts == spec.headers or (
+            spec.delimiter == "\t" and parts[0].startswith("#")
+        ):
+            raise ParseError(
+                "Header or Zeek metadata is not an event. Supply data rows only."
+            )
+        if len(parts) != len(spec.fields):
+            raise ParseError(f"Expected exactly {len(spec.fields)} columns.")
+        fields = {key: [value] for key, value in zip(spec.fields, parts, strict=True)}
+        if not self.definition.explicit_only:
+            try:
+                for mapping in self.definition.mappings:
+                    value = fields[mapping.source][0]
+                    if mapping.target in (
+                        "source_ip",
+                        "destination_ip",
+                        "source_port",
+                        "destination_port",
+                    ):
+                        _convert(mapping, value)
+                    elif mapping.target == "network_protocol":
+                        parse_network_protocol(value)
+                        _convert(mapping, value)
+            except ValueError as exc:
+                raise ParseError(
+                    "Record does not match the reviewed flow constraints."
+                ) from exc
+        return _ExtractedRecord(fields, ())
+
     def detect(self, raw_log: str) -> bool:
-        """Test literal conditions without converting or mapping source values."""
+        """Only participate in automatic selection with a reviewed detector."""
+        if self.definition.explicit_only:
+            return False
+        if self.definition.schema_version == 2:
+            spec = self.definition.extraction
+            if len(raw_log) > MAX_RECORD_BYTES or spec.delimiter not in raw_log:
+                return False
+            try:
+                self._native_fields(raw_log)
+            except ParseError:
+                return False
+            return True
         if not raw_log.startswith(self.definition.prefix):
             return False
         try:
@@ -112,6 +161,8 @@ class DeclarativeParser(Parser[_ExtractedRecord]):
 
     def extract(self, raw_log: str) -> _ExtractedRecord:
         """Extract bounded source fields and preserve tokens outside the schema."""
+        if self.definition.schema_version == 2:
+            return self._native_fields(raw_log)
         line = record_body(raw_log)
         if not self._matches(line):
             raise ParseError("Record does not match the parser definition.")

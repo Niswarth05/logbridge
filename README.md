@@ -6,7 +6,7 @@ Version 0.3.0 adds an investigation dashboard, a local HTTP API with offline Swa
 
 Version 0.4.0 adds live UDP and TCP Syslog collection, collector sessions, observed-source monitoring, and transport provenance. [Changelog](CHANGELOG.md)
 
-Version 0.5.0.dev0 adds execution of locally approved declarative parser definitions, opt-in [unknown record retention](#retain-and-inspect-unknown-records), [offline structural analysis](#analyze-an-unknown-group), [candidate field mappings](#review-candidate-field-mappings) and an interactive [Parser Studio](#explore-unknown-groups-in-parser-studio) with in-memory mapping drafts, [declarative parser generation](#generate-and-test-a-parser), [approval](#approve-and-inspect-a-parser-version), [activation and rollback](#activate-switch-and-roll-back-a-parser), and [historical reprocessing](#reprocess-retained-samples).
+Version 0.5.0.dev0 adds execution of locally approved declarative parser definitions, opt-in [unknown record retention](#retain-and-inspect-unknown-records), [offline structural analysis](#analyze-an-unknown-group), [candidate field mappings](#review-candidate-field-mappings), [native CSV, TSV and pipe columns](#review-native-columns) and an interactive [Parser Studio](#explore-unknown-groups-in-parser-studio) with in-memory mapping drafts, [declarative parser generation](#generate-and-test-a-parser), [approval](#approve-and-inspect-a-parser-version), [activation and rollback](#activate-switch-and-roll-back-a-parser), and [historical reprocessing](#reprocess-retained-samples).
 
 ## Getting started
 
@@ -30,14 +30,15 @@ PIP_NO_INDEX=1 PIP_FIND_LINKS=/path/to/wheelhouse make install
 
 ## Evaluate real-world formats
 
-The [Stage 7A report](docs/evaluation/real-world-evaluation.md) documents the sources, research-use terms, held-out methodology, results and limitations. Review the terms before acquisition. The first command downloads the pinned public files to an ignored directory. Subsequent evaluations run offline and write aggregate JSON to `dist/stage7a.json`.
+The [Stage 7A report](docs/evaluation/real-world-evaluation.md) documents the sources, research-use terms, held-out methodology, results and limitations. Review the terms before acquisition. The first command downloads the pinned public files to an ignored directory. Subsequent evaluations run offline. Use separate report names to preserve the original Stage 7A output.
 
 ```sh
 .venv/bin/python -m benchmarks.real.acquire dist/real-data
-make benchmark-real
+make benchmark-real REAL_REPORT=dist/stage7a1-baseline.json
+.venv/bin/python -m benchmarks.real.native --data dist/real-data --output dist/stage7a1-native.json
 ```
 
-Set `REAL_DATA` and `REAL_REPORT` to use other local paths. Normal unit tests require no external data. Native firewall CSV and labeled Zeek TSV blocked parser generation. The successful key-value controls required an explicit conversion.
+Set `REAL_DATA` and `REAL_REPORT` to use other local paths. Normal unit tests require no external data. The [Stage 7A.1 comparison](docs/evaluation/native-columns.md) reports the original unassisted results alongside native parsing with confirmed headers. It separates prior regression rows from additional UCI observations.
 
 ## Parse a UFW log file
 
@@ -367,7 +368,7 @@ logbridge parse datasets/samples/advanced-discovery.txt --parser auto --retain-u
 logbridge serve --db "$db"
 ```
 
-Open [Parser Studio](http://127.0.0.1:8000/#studio) from the sidebar. The example contains four groups, eleven retained samples and zero evictions. Search by all or part of a group ID. Select the ID to inspect its **Overview**, **Samples**, **Structure** and **Suggested mappings**. Use **Refresh** to take a new snapshot after collection or eviction.
+Open [Parser Studio](http://127.0.0.1:8000/#studio) from the sidebar. The example contains four groups, eleven retained samples and zero evictions. Search by all or part of a group ID. Select the ID to inspect its **Overview**, **Samples**, **Structure**, **Columns** and **Suggested mappings**. Use **Refresh** to take a new snapshot after collection or eviction.
 
 The firewall, web and authentication groups support six, three and three suggestions respectively. The fourth group leaves three fields unresolved. Each decision draws on two distinct bodies. The web times qualify for UTC normalization, while one authentication time lacks an offset.
 
@@ -384,6 +385,25 @@ Try these checks with the fixture above.
 - In the authentication group, accept `EVENT_TIME` as `original_timestamp`. A missing time zone raises a warning. The original timestamp remains usable.
 
 The server checks each change after a short pause. **Validate mappings** checks immediately. If retention changes the sample set, refresh and review the new evidence. The browser asks before discarding edits. Leaving the editor discards even validated drafts. Mapping validation alone creates no definition. [Draft validation rules and API](docs/candidate-mapping.md#validating-a-draft)
+
+#### Review native columns
+
+Start with synthetic data rows in a fresh local database. The discovery command reports three unknown rows and exits 1.
+
+```sh
+db="$(mktemp -d)/columns.sqlite3"
+logbridge parse datasets/samples/native-columns.csv --parser auto --retain-unknown --db "$db" || test "$?" -eq 1
+logbridge unknown list --db "$db"
+logbridge unknown analyze v1-363609d9136bae0e406218899992316c752d74592342825330f6fe3e009a6f4e --columns --json --db "$db"
+logbridge serve --db "$db"
+```
+
+1. Open [Parser Studio](http://127.0.0.1:8000/#studio), select the group and choose **Columns**. Check the six comma-separated positions, IP families and three empty final cells. Keep **Explicit selection only**.
+2. Enter `SRC,DST,Destination Port,Protocol,Note,Spare` in **Column names** or leave it blank to assign roles manually. Confirm the order and select **Map columns**. Review and accept the four compatible suggestions. Leave the last two columns unmapped.
+3. Generate `native-csv` version `1.0.0` with a display name and reviewed event classification. Check the detection rule, generate the definition, test samples and preview an event. The note contains a decoded comma and quote. The original log keeps its escaping.
+4. Approve, register and separately activate the version under **Parsers**. After stopping the server, run `logbridge parse datasets/samples/native-columns.csv --db "$db" --parser native-csv`. Use **Reprocess samples** for explicit historical review instead of reading the file again if you want retained sample links.
+
+The [column review guide](docs/parser-generation.md#review-native-columns) also covers tab-separated Zeek metadata, automatic flow detection and the protected local API. Split headers and metadata from data rows before ingestion. Each physical line must be a complete record.
 
 #### Generate and test a parser
 
@@ -513,7 +533,7 @@ Use one supported UTF-8 record per message. Journal JSON, untagged SSH diagnosti
 - `src/logbridge/registration.py` revalidates tested drafts for explicit approval. `registry_storage.py` stores immutable versions and approval history. `registry_api.py` serves inspection, downloads and confirmed changes.
 - `src/logbridge/reprocessing.py` previews retained observations. `reprocessing_storage.py` saves derived events and history atomically. `reprocessing_api.py` exposes protected review operations.
 - `src/logbridge/activation.py` manages version transitions. `registry_state.py` reads their history. `registry_runtime.py` builds validated parser snapshots.
-- `src/logbridge/parser_generation.py` builds schema v1 drafts. `parser_testing.py` checks real parser outputs against source positions and unrelated controls. `dashboard/parser-draft.js` handles local review, preview and export.
+- `src/logbridge/parser_generation.py` builds schema v1 and native column v2 drafts. `parser_testing.py` checks real parser outputs against source positions and unrelated controls. `dashboard/parser-draft.js` handles local review, preview and export.
 - `src/logbridge/search.py` provides reusable read-only event filters and pagination.
 - `src/logbridge/api.py` exposes the optional local HTTP API.
 - `src/logbridge/import_api.py` validates import requests and streams bounded upload bodies.

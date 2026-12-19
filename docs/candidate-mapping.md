@@ -158,3 +158,7 @@ At least one target is required for a valid draft. Every duplicate claim receive
 The browser waits 400 ms after an edit before checking a nonempty draft. It cancels obsolete requests and clears old results when choices change. The manual validation button rechecks the snapshot immediately. Drafts stay in page memory and are discarded on leaving, including after successful validation. No raw samples are needed by the editor. Nothing is written to browser storage, URLs, SQLite, parser definitions or the registry.
 
 After a successful mapping check, [configure a parser draft](parser-generation.md). Generation and testing each repeat validation against the current retained revision. A compatible assignment may still require an unsupported version 1 conversion.
+
+## Confirmed positional labels
+
+[Studio column review](parser-generation.md#review-native-columns) passes decoded cell evidence and separately confirmed names to the same mapping rules. Use the exact confirmed name as the assignment key or null for numbered positions. Only confirmed labels receive the additional space-to-underscore comparison. Quoted CSV cells are evaluated after decoding. Each distinct body contributes one observation, including empty cells. A missing or incompatible value prevents a required assignment. Unlabeled positions never supply direction. Manual decisions and automatic proposals remain distinct in validation results.

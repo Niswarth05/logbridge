@@ -61,7 +61,7 @@ A missing, empty, repeated, or invalid required source value rejects the record.
 - Use `--parser-dir` for file-based definitions. Put reviewed definitions in regular `.json` files directly in that directory. The CLI loads them once at startup. It rejects symlinked definition files, scans at most 256 directory entries, and loads up to 64 definitions.
 - Each definition and declaratively parsed record is limited to 64 KiB of UTF-8. Each extraction processes up to 64 positions or tokens. The existing UDP and TCP collectors apply their own smaller default payload limit of 8 KiB.
 - Definitions can specify literals, typed field mappings, and fixed event classification. Regular-expression patterns, code, expressions, templates, and external data lookups are outside this format.
-- An explicitly selected custom parser still requires its detection conditions to match. Automatic detection rejects a record if multiple enabled parsers match and names those parsers in the diagnostic.
+- An explicitly selected v1 parser still requires its literal detection conditions to match. Automatic detection rejects a record if multiple enabled parsers match and names those parsers in the diagnostic.
 - The browser Import page offers built-ins and active registered versions. The Parsers page separates built-ins from approved versions and shows their activation state. Custom records already stored by the CLI are visible through ordinary searches and the event inspector.
 
 The repository includes complete definitions, synthetic inputs, and expected normalized fields. [Synthetic examples](../datasets/samples/declarative) · [CLI examples](../README.md#use-custom-parser-definitions)
@@ -73,3 +73,37 @@ With `--parser auto --retain-unknown --db`, the CLI considers every enabled dete
 Use [read-only structural analysis](unknown-records.md#analyze-one-group) to compare retained examples. Reported positions and value shapes describe the samples only. For example, an observed `ipv4` value leaves the source and destination roles unresolved. Analysis neither creates nor loads a definition.
 
 [Parser Studio draft validation](candidate-mapping.md#validating-a-draft) checks selected roles against retained samples. A mapping draft alone lacks parser identity, event metadata and detection rules. [Generate and test a version 1 definition](parser-generation.md) after supplying those settings. Downloading a definition leaves it inactive. [Registering a tested version](registry.md) saves an immutable copy in SQLite. File-based parser loading remains explicit. When a database is selected, [active registered versions](registry.md#activation-and-version-management) join the available parsers. Duplicate IDs block loading. Multiple detector matches in automatic mode reject that record as ambiguous.
+
+## Version 2
+
+Use v2 for single-line CSV, TSV and pipe records with exact width, decoded cells and a reviewed selection mode. The v1 literal extraction and detector semantics remain unchanged. The two versions share the root keys, identity, event metadata and conversion vocabulary. A minimal synthetic example follows.
+
+```json
+{
+  "schema_version": 2,
+  "parser_id": "lab-ports",
+  "version": "1.0.0",
+  "name": "Lab ports",
+  "description": "Reviewed three-column synthetic data rows.",
+  "event": {"category": "network", "event_type": "connection", "source_type": "lab"},
+  "detect": {"mode": "explicit"},
+  "extract": {
+    "kind": "csv",
+    "delimiter": ",",
+    "fields": ["field_0", "field_1", "field_2"],
+    "headers": ["Source Port", "Destination Port", "Note"]
+  },
+  "mappings": [
+    {"source": "field_0", "target": "source_port", "type": "port", "required": true},
+    {"source": "field_1", "target": "destination_port", "type": "port", "required": true}
+  ]
+}
+```
+
+- `extract.kind` must be `csv`. Use a literal comma, pipe or JSON `"\t"`. The 2–64 unique field identifiers fix column order and width. Preserve unused positions in the list. Omitted cells must have an empty slot. Extra or missing columns fail.
+- `headers` is required. Use `[]` for unnamed positions or one distinct label per column. Names start with an ASCII letter or underscore and may include ASCII letters, digits, underscores, dots, parentheses, hyphens and internal spaces, up to 64 characters. Matching duplicates ignores case. Studio maps through `field_N` and keeps reviewed names separately. Headers are display metadata and never supply record values.
+- Parse one UTF-8 record of at most 65,536 bytes, including a possible LF or CRLF. Double quotes enclose complete fields. Double an internal quote to escape it. Empty cells, surrounding spaces, and quoted delimiters survive extraction. Backslashes are literal. Unterminated, misplaced or multiline quotes fail. No physical lines are joined. Original record text and endings remain in `raw_log`.
+- Every mapping must be required, with at least one mapping. An empty mapped cell fails. Empty unmapped cells stay present. A confirmed header row or a tab record starting with a hash is rejected as metadata. Supply [header declarations](parser-generation.md#review-native-columns) separately.
+- `detect.mode` accepts only `explicit` and `flow`. Explicit definitions never match automatic selection. Direct selection, testing and historical review still enforce quoting, width and required conversions. Flow mode checks both mapped IPs, both ports and a supported protocol in their exact positions before automatic selection. An additional required field may still fail after detection. Two matching detectors yield the existing ambiguity error. A different producer can share the same layout, so the reviewer must establish the roles.
+
+Use `logbridge parser validate`, `parser test`, `--parser-dir` and the existing registry workflow for either version. Only load v2 definitions on compatible LogBridge versions.

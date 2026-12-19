@@ -47,7 +47,7 @@ _REASONS = {
     "conflicting_label": "The label names both endpoint roles.",
     "ambiguous_role": "The label does not establish endpoint direction.",
     "unsupported_key": "The key is outside the approved address vocabulary.",
-    "incompatible_type": "Not every observation is an unquoted IP address.",
+    "incompatible_type": "Every value must be a valid IP address in the selected layout.",
     "target_collision": "Multiple compatible inputs claim the same target.",
 }
 _RATIONALES = {
@@ -141,6 +141,17 @@ def _group_problem(
     ):
         return "ambiguous_layout"
     keys = [f["key"] for f in fields if "key" in f]
+    if analysis.get("layout") == "positional":
+        if not keys:
+            return "unlabeled_position"
+        if (
+            len(keys) != len(fields)
+            or len(set(keys)) != len(keys)
+            or not isinstance(analysis.get("key_support"), Mapping)
+            or analysis["key_support"].keys() != set(keys)
+        ):
+            return "ambiguous_layout"
+        return None
     if analysis.get("layout") == "delimited":
         return "ambiguous_layout" if keys else "unlabeled_position"
     if (
@@ -199,7 +210,11 @@ def _timestamp_decision(
 
 
 def _evaluate(
-    field: Mapping, key_support: Mapping, distinct: int, advanced: bool
+    field: Mapping,
+    key_support: Mapping,
+    distinct: int,
+    advanced: bool,
+    positional: bool,
 ) -> tuple[str, dict]:
     """Return one eligible target or rejection code and safe aggregate counts."""
     key = field.get("key")
@@ -211,7 +226,8 @@ def _evaluate(
     ):
         return "insufficient_evidence", {}
 
-    target = _label_decision(key.upper() if key.isascii() else "", advanced)
+    label = key.replace(" ", "_") if positional else key
+    target = _label_decision(label.upper() if label.isascii() else "", advanced)
     if target not in _RATIONALES:
         return target, {}
     return target_compatibility(field, target, distinct, advanced=advanced)
@@ -282,7 +298,7 @@ def _rejection_text(reason: str, item: dict, advanced: bool) -> str:
         if reason == "incompatible_type":
             if item.get("evidence", {}).get("missing_year"):
                 return "At least one timestamp lacks a year, so the date cannot be validated."
-            target = _ADVANCED_TARGETS.get(item["key"].upper())
+            target = _ADVANCED_TARGETS.get(item["key"].upper().replace(" ", "_"))
             return incompatible_message(target)
     return _REASONS[reason]
 
@@ -320,7 +336,14 @@ def suggest_mappings(analysis: Mapping[str, object]) -> dict[str, object]:
         key_support = analysis["key_support"]
         assert distinct is not None and isinstance(key_support, Mapping)
         decisions = [
-            _evaluate(field, key_support, distinct, advanced) for field in fields
+            _evaluate(
+                field,
+                key_support,
+                distinct,
+                advanced,
+                analysis.get("layout") == "positional",
+            )
+            for field in fields
         ]
     claims = Counter(decision for decision, _ in decisions)
 

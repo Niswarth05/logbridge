@@ -16,6 +16,8 @@ from logbridge.registry_runtime import load_snapshot
 from logbridge.reprocessing import ReprocessingService
 from logbridge.reprocessing_storage import provenance
 from logbridge.storage import load_event, verify_event
+from logbridge.tabular import PositionSchema
+from logbridge.unknown_analysis import native_layouts
 from logbridge.unknown_queries import retained_group, suggestions
 
 from .corpus import FIREWALL, Record, digest, named
@@ -48,9 +50,16 @@ def reference(name: str, row: Record) -> dict:
 
 
 def train(
-    path: Path, name: str, rows: list[Record], *, adapted: bool
+    path: Path,
+    name: str,
+    rows: list[Record],
+    *,
+    adapted: bool,
+    schema: PositionSchema | None = None,
 ) -> tuple[dict, ParserRegistry | None]:
     """Freeze reviewed detection literals and assignments before scoring any test data."""
+    if schema and adapted:
+        raise ValueError("Native trials must preserve the original bytes.")
     observations = (
         [replace(row, raw=named(name, row)) for row in rows] if adapted else rows
     )
@@ -60,7 +69,7 @@ def train(
             "SELECT group_id FROM unknown_groups ORDER BY occurrences DESC,group_id LIMIT 1"
         ).fetchone()[0]
     page = retained_group(path, group_id)
-    report = suggestions(page)
+    report = suggestions(page, schema)
     detector = report["detection"]
     parser_id = "study-" + name.lower()
     proposals = {m["position"]: m["target"] for m in report["suggested"]}
@@ -82,6 +91,16 @@ def train(
         "withheld": len(proposals.keys() - roles.keys()),
         "status": report["analysis_status"],
     }
+    if schema:
+        layout = native_layouts([sample["raw_record"] for sample in page["samples"]])
+        result["native_layout"] = dict(
+            status=layout["status"],
+            widths=[c["column_count"] for c in layout["candidates"]],
+        )
+        result["accepted_suggestions"] = sum(
+            proposals.get(i) == target for i, target in roles.items()
+        )
+        result["selection"] = "flow" if schema.automatic else "explicit"
     service = RegistrationService(path)
     history = ReprocessingService(path)
     versions = []
@@ -95,10 +114,11 @@ def train(
             "network",
             "firewall" if name == FIREWALL else "connection",
             name.lower(),
-            detector["prefix"] or "",
-            tuple(detector["contains"][:8]),
+            detector.get("prefix") or "",
+            tuple(detector.get("contains", [])[:8]),
             True,
             True,
+            schema,
         )
         try:
             draft = generate_parser(page, group_id, page["revision"], choices, settings)
@@ -107,7 +127,12 @@ def train(
         review = Review(group_id, page["revision"], choices, settings, draft.digest)
         checked = service.test(review)
         if not checked["passed"]:
-            return {**result, "blocked": "discovery_tests_failed"}, None
+            return {
+                **result,
+                "blocked": "discovery_tests_failed",
+                "control_hits": checked["potential_false_positives"],
+                "parsed": checked["parsed"],
+            }, None
         service.register(
             review,
             review_token=checked["review_token"],
@@ -245,7 +270,11 @@ def score(
     ]
     controls = [r.raw for other, rows in held.items() if other != name for r in rows]
     return {
-        **evaluate(targets, registry),
+        **evaluate(
+            targets,
+            registry,
+            selection=parser_id if detector.definition.explicit_only else "auto",
+        ),
         "negative_controls": len(controls),
         "false_positives": sum(detector.detect(raw) for raw in controls),
     }

@@ -30,7 +30,7 @@ function evidence(summary) {
   return details([
     ["Sample tests", score(summary) + " · " + summary.detection_misses + " misses · " +
       summary.parse_failures + " failures · " + summary.field_mismatches + " field mismatches"],
-    ["Collision checks", summary.potential_false_positives + " potential false positives · " +
+    ["Collision checks", summary.selection === "explicit" ? "Explicit selection only · No automatic detector" : summary.potential_false_positives + " potential false positives · " +
       summary.synthetic_checked + " synthetic controls · " + summary.other_groups_checked +
       " other groups · " + summary.parser_collisions.length + " parser collisions"],
     ["Warnings", summary.warnings.join(" ") || "None"],
@@ -53,7 +53,9 @@ export function approvalPanel(definition, result, back, save) {
   const { detect, event, extract, mappings } = definition;
   form.append(identity(definition), details([
     ["Classification", [event.category, event.event_type, event.source_type].join(" · ")],
-    ["Detection", node("code", "", "Starts with " + JSON.stringify(detect.prefix) +
+    ["Detection", node("code", "", detect.mode ? (detect.mode === "explicit"
+      ? "Explicit selection only" : "Automatic flow · Both IPs, both ports and protocol")
+      : "Starts with " + JSON.stringify(detect.prefix) +
       (detect.contains.length ? " and contains all of " + detect.contains.map(v => JSON.stringify(v)).join(", ") : ""))],
     ["Extraction", node("code", "", JSON.stringify(extract))],
     ["SHA-256", digest(result)],

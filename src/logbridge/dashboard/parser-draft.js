@@ -40,7 +40,12 @@ function configuration(rule) {
   review.append(node("h3", "panel-title", "Detection rules"),
     node("p", "panel-description", (rule.layout === "key_value" ? "Key-value" : "Delimited") +
       " · Separator " + JSON.stringify(rule.delimiter) + " · " + rule.support + " distinct samples"));
-  if (rule.problem) {
+  if (rule.layout === "positional") {
+    review.append(node("p", "", "Exactly " + rule.column_count + " columns · Double-quoted fields · Doubled quote escapes"),
+      node("p", "", rule.mode === "explicit" ? "Explicit selection only. This definition never matches in automatic mode."
+        : "Automatic flow detection checks both IPs, both ports and network protocol at the assigned positions."),
+      checkbox("I reviewed the column constraints and parser selection mode.", "confirm_detection"));
+  } else if (rule.problem) {
     review.append(stateNote(rule.problem, "error"));
   } else {
     const prefix = input(rule.prefix ? "Required prefix" : "Stable format tag", "prefix", 128, "SYN-FW");
@@ -88,8 +93,8 @@ function download(id, text) {
 function testResults(report, preview) {
   const result = node("section", "draft-results");
   const title = sectionHeader(report.passed ? "Sample tests passed" : "Sample tests failed",
-    report.distinct + " distinct records · " + report.synthetic_checked + " synthetic controls · " +
-    report.other_groups_checked + " other groups checked");
+    report.distinct + " distinct records · " + (report.selection === "explicit" ? "Explicit selection only" : report.synthetic_checked + " synthetic controls · " +
+    report.other_groups_checked + " other groups checked"));
   title.append(node("span", "badge badge-" + (report.passed ? "success" : "danger"),
     report.parsed + " / " + report.total + " parsed"));
   const counts = node("div", "mapping-summary");
@@ -191,7 +196,7 @@ export function configureParser(body, base, signal, report, mappings, back, regi
     const tools = node("div", "draft-footer");
     const viewer = node("details", "draft-json");
     viewer.open = true;
-    viewer.append(node("summary", "", "Definition JSON · Schema v1"), codeBlock(text));
+    viewer.append(node("summary", "", "Definition JSON · Schema v" + response.definition.schema_version), codeBlock(text));
     const output = node("div");
     function test(index) {
       output.replaceChildren();
@@ -249,10 +254,11 @@ export function configureParser(body, base, signal, report, mappings, back, regi
     const fields = new FormData(form);
     const settings = Object.fromEntries(fields);
     settings.contains = fields.getAll("contains");
-    if (!rule.prefix) settings.prefix += rule.delimiter;
+    if (report.positional) settings.prefix = "";
+    else if (!rule.prefix) settings.prefix += rule.delimiter;
     settings.confirm_detection = fields.has("confirm_detection");
     settings.confirm_metadata = fields.has("confirm_metadata");
-    const data = { revision: report.revision, mappings, settings };
+    const data = { revision: report.revision, mappings, settings, positional: report.positional };
     post("generate-parser", data, (response) => generated(data, response));
   });
   signal.addEventListener("abort", stop, { once: true });

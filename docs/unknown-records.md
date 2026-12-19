@@ -131,3 +131,11 @@ The Samples section starts hidden on every visit. Only an explicit reveal fetche
 ## Historical samples
 
 [Reprocess samples](reprocessing.md) operates only on currently retained IDs. It checks the original byte digests separately from the discovery revision. Successful derivation preserves all observations and retention counters. Subsequent eviction leaves committed batch history and original source metadata available for inspection.
+
+## Native column analysis
+
+Run `logbridge unknown analyze GROUP_ID --db events.sqlite3 --columns --json` or open **Columns** in Parser Studio. The group analysis API includes this projection under `native`. Ordinary CLI analysis and the v1 fingerprint and group identity stay unchanged.
+
+Try comma, tab and pipe independently across up to 16 retained samples. Count each distinct body once after removing a single line ending. Each strict candidate must decode at a constant width of 2–64 cells. The report gives the delimiter, width, positions, type counts, empty counts, sample support and number of rows made entirely of distinct header-shaped labels. Those rows remain in the evidence. No first row is automatically interpreted as a header. The projection exposes neither cell values nor possible header text.
+
+A single consistent interpretation needs two distinct bodies. Multiple candidates require an explicit selection. Failed dialects report quoting or width problems, including width frequencies for conflicts. A v1 group can split one real table across several fingerprints, especially when a value changes types. Column analysis stays within the selected group. [Confirm a positional schema](parser-generation.md#review-native-columns) against separate source documentation.

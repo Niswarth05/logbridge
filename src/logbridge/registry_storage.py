@@ -19,7 +19,7 @@ from logbridge.storage import connect_read_only
 _SCHEMA = (
     """CREATE TABLE IF NOT EXISTS registered_parsers (
         parser_id TEXT NOT NULL, version TEXT NOT NULL, name TEXT NOT NULL,
-        schema_version INTEGER NOT NULL CHECK(schema_version=1),
+        schema_version INTEGER NOT NULL CHECK(schema_version IN (1,2)),
         definition BLOB NOT NULL CHECK(typeof(definition)='blob' AND length(definition) BETWEEN 1 AND 65536),
         definition_sha256 TEXT NOT NULL CHECK(length(definition_sha256)=64),
         registered_at TEXT NOT NULL, origin TEXT NOT NULL, group_id TEXT NOT NULL,
@@ -213,14 +213,41 @@ def existing_registration(
     return describe(item, active_versions(db), revision(db))
 
 
+def legacy_registry(db: sqlite3.Connection) -> bool:
+    """Recognize the shipped v1-only table constraint."""
+    row = db.execute(
+        "SELECT sql FROM sqlite_schema WHERE type='table' AND name='registered_parsers'"
+    ).fetchone()
+    return bool(row and "CHECK(schema_version=1)" in row[0])
+
+
+def upgrade_registry(db: sqlite3.Connection) -> None:
+    """Widen just the version check inside the registration transaction."""
+    if not legacy_registry(db):
+        return
+    if db.execute("""SELECT 1 FROM sqlite_schema WHERE tbl_name='registered_parsers'
+            AND type IN ('index','trigger') AND sql IS NOT NULL AND name!='registered_prefix'""").fetchone():
+        raise RegistryError(
+            "custom_registry",
+            "Review custom indexes or triggers before upgrading the registry.",
+        )
+    db.execute(
+        _SCHEMA[0].replace("IF NOT EXISTS registered_parsers", "registry_upgrade")
+    )
+    db.execute("INSERT INTO registry_upgrade SELECT * FROM registered_parsers")
+    db.execute("DROP TABLE registered_parsers")
+    db.execute("ALTER TABLE registry_upgrade RENAME TO registered_parsers")
+    db.execute(_SCHEMA[1])
+
+
 def detection_conflicts(
     db: sqlite3.Connection, draft: GeneratedParser, records: list[str]
 ) -> list[str]:
-    """Compare reviewed literals only. Never add archived definitions to detection."""
-    if not has_registry(db):
+    """Check reviewed literals or flow shapes without enabling archived definitions."""
+    if not has_registry(db) or draft.definition.explicit_only:
         return []
     current = draft.definition
-    # Generated prefixes end at '=' or the marker separator. Two can overlap only if equal.
+    # V1 uses literal prefixes. Native detectors share the empty prefix bucket.
     rows = db.execute(
         """SELECT parser_id,version FROM registered_parsers
         WHERE prefix=? AND parser_id<>? ORDER BY parser_id,version LIMIT 257""",
@@ -234,6 +261,14 @@ def detection_conflicts(
                 "Too many versions share this prefix to check safely.",
             )
         other = parse_definition(_checked(db, (row[0], row[1])))
+        if other.explicit_only:
+            continue
+        if current.schema_version == 2:
+            if other.extraction.delimiter == current.extraction.delimiter and len(
+                other.extraction.fields
+            ) == len(current.extraction.fields):
+                conflicts.add(other.parser_id)
+            continue
         old, new = set(other.contains), set(current.contains)
         if (
             old <= new
@@ -263,10 +298,11 @@ def insert_registration(
     db.execute(
         """INSERT INTO registered_parsers
         (parser_id,version,name,schema_version,definition,definition_sha256,registered_at,origin,group_id,revision,test_summary,prefix)
-        VALUES (?,?,?,1,?,?,?,?,?,?,?,?)""",
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
         (
             *key,
             spec.name,
+            spec.schema_version,
             draft.payload,
             draft.digest,
             registered,

@@ -10,7 +10,9 @@ from logbridge.candidate_mapping import (
     suggest_mappings,
     target_compatibility,
 )
-from logbridge.unknown_analysis import analyze_page
+from logbridge.parsers import ParseError
+from logbridge.tabular import FLOW_TARGETS, PositionSchema
+from logbridge.unknown_analysis import analyze_page, positional_report
 
 _INVALID_VALUES = {
     "source_port": "invalid_port",
@@ -36,9 +38,21 @@ class InvalidDraft(ValueError):
     """An invalid source list or unrecognized target, safe for the API to reject."""
 
 
-def validate_mappings(page: dict, mappings: Sequence[Assignment]) -> dict:
+def mapping_report(page: dict, schema: PositionSchema | None) -> dict:
+    """Choose the legacy analyzer unless a column schema was expressly supplied."""
+    if schema is None:
+        return analyze_page(page, mapping_evidence=True)
+    try:
+        return positional_report(page, schema)
+    except ParseError as error:
+        raise InvalidDraft(str(error)) from error
+
+
+def validate_mappings(
+    page: dict, mappings: Sequence[Assignment], schema: PositionSchema | None = None
+) -> dict:
     """Check every supplied decision without generating events or changing storage."""
-    report = analyze_page(page, mapping_evidence=True)
+    report = mapping_report(page, schema)
     fields = report["fields"]
     by_position = {m.position: m for m in mappings}
     if len(by_position) != len(mappings) or set(by_position) != set(range(len(fields))):
@@ -78,6 +92,15 @@ def validate_mappings(page: dict, mappings: Sequence[Assignment]) -> dict:
                 "code": "empty_mapping",
                 "position": None,
                 "message": "Assign at least one field to validate a draft.",
+            }
+        )
+
+    if schema and schema.automatic and not FLOW_TARGETS.issubset(claims):
+        errors.append(
+            {
+                "code": "weak_detection",
+                "position": None,
+                "message": "Automatic selection requires both addresses, both ports and a protocol. Use explicit selection or map all five.",
             }
         )
 
