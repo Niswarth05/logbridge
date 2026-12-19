@@ -7,16 +7,19 @@ SYSLOG_HOST ?= 127.0.0.1
 SYSLOG_PORT ?= 1514
 SYSLOG_TRANSPORT ?= udp
 COLLECT_PARSER ?= auto
+REAL_DATA ?= dist/real-data
+REAL_REPORT ?= dist/stage7a.json
 
 .DEFAULT_GOAL := help
 .DELETE_ON_ERROR:
-.PHONY: help venv install test lint run serve collect
+.PHONY: help venv install test lint run serve collect benchmark-real
 
 help:
 	@printf '%s\n' \
 		'make venv     Create the virtual environment' \
 		'make install  Install LogBridge and its development tools' \
 		'make test     Run the test suite' \
+		'make benchmark-real  Evaluate verified local sources (REAL_DATA=..., REAL_REPORT=...)' \
 		'make lint     Check lint and formatting with Ruff' \
 		'make run      Run the LogBridge CLI' \
 		'make serve    Start the local API (DB=events.sqlite3 PORT=8000)' \
@@ -46,3 +49,6 @@ serve: venv
 collect: venv
 	"$(VENV_PYTHON)" -m logbridge collect --transport "$(SYSLOG_TRANSPORT)" --host "$(SYSLOG_HOST)" \
 		--port "$(SYSLOG_PORT)" --parser "$(COLLECT_PARSER)" --db "$(DB)"
+
+benchmark-real:
+	"$(VENV_PYTHON)" -m benchmarks.real --data "$(REAL_DATA)" --output "$(REAL_REPORT)"

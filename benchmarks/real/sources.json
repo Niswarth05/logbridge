@@ -1,0 +1,92 @@
+{
+  "loghub-license": {
+    "url": "https://raw.githubusercontent.com/logpai/loghub/dd61d0952749ee7963bde24220d1be5ede023033/LICENSE",
+    "sha256": "9ffa6ae259833cdc6e7ed8a0219fec72ef6455fb457b3c44096cb1ac1f0696d4",
+    "size": 553
+  },
+  "elastic-license": {
+    "url": "https://raw.githubusercontent.com/elastic/examples/6d86454ebb7a850bcd7e80abe86fe683370018a6/LICENSE",
+    "sha256": "a8ad31b1c3f40dca5a84119351b8fa8ddc868edd77fad8a8ebf6d8f2d16fa4ae",
+    "size": 11324
+  },
+  "apache_combined": {
+    "url": "https://raw.githubusercontent.com/elastic/examples/6d86454ebb7a850bcd7e80abe86fe683370018a6/Common%20Data%20Formats/apache_logs/apache_logs",
+    "sha256": "f15c31e905f86c7b4b6ab44aee74d0a2086dce89f010187d983edea7ef0364ef",
+    "size": 2370789
+  },
+  "firewall.zip": {
+    "url": "https://archive.ics.uci.edu/static/public/542/internet+firewall+data.zip",
+    "sha256": "9865aa2f47a269b4d76c48ea33f30c3a050da855b9ab7a5d218fe560eff9470a",
+    "size": 2877112
+  },
+  "zeek.tsv": {
+    "url": "https://mcfp.felk.cvut.cz/publicDatasets/IoT-23-Dataset/IndividualScenarios/CTU-Honeypot-Capture-4-1/bro/conn.log.labeled",
+    "sha256": "aebe40ea0e03b120265a5c7bc140dd9b0d3fe2fce65559e84776b7dd5360e71e",
+    "size": 61653
+  },
+  "Apache_2k.log": {
+    "url": "https://raw.githubusercontent.com/logpai/loghub/dd61d0952749ee7963bde24220d1be5ede023033/Apache/Apache_2k.log",
+    "sha256": "c7efa3eb686e3a96bd2f8f4457b2a7887e9cf2f3649327f1b4e87af841363ce8",
+    "size": 171239
+  },
+  "Apache_2k.log_structured.csv": {
+    "url": "https://raw.githubusercontent.com/logpai/loghub/dd61d0952749ee7963bde24220d1be5ede023033/Apache/Apache_2k.log_structured.csv",
+    "sha256": "54331d12eedf513f2127f4d89f0284c8b15fddfa5471103abf9db2c73d737778",
+    "size": 258805
+  },
+  "HDFS_2k.log": {
+    "url": "https://raw.githubusercontent.com/logpai/loghub/dd61d0952749ee7963bde24220d1be5ede023033/HDFS/HDFS_2k.log",
+    "sha256": "7c967000980c086ed55fa6544ba4f05fe66d44622795e890c68caf8bbb635035",
+    "size": 287848
+  },
+  "HDFS_2k.log_structured.csv": {
+    "url": "https://raw.githubusercontent.com/logpai/loghub/dd61d0952749ee7963bde24220d1be5ede023033/HDFS/HDFS_2k.log_structured.csv",
+    "sha256": "729df59774e3dde934044028546d2a55d5e3d4370b9d12fcebbe4c087b2bf7b4",
+    "size": 414635
+  },
+  "Hadoop_2k.log": {
+    "url": "https://raw.githubusercontent.com/logpai/loghub/dd61d0952749ee7963bde24220d1be5ede023033/Hadoop/Hadoop_2k.log",
+    "sha256": "9ecaeb807d50d5fb5a20982ea66f1c8d32545259a51ce7456c1ab78db0509732",
+    "size": 384948
+  },
+  "Hadoop_2k.log_structured.csv": {
+    "url": "https://raw.githubusercontent.com/logpai/loghub/dd61d0952749ee7963bde24220d1be5ede023033/Hadoop/Hadoop_2k.log_structured.csv",
+    "sha256": "e88e5bf99d7f23f482517cc79290ad75b90d914af5d6114176e8bbf0f8ae0fad",
+    "size": 541144
+  },
+  "Linux_2k.log": {
+    "url": "https://raw.githubusercontent.com/logpai/loghub/dd61d0952749ee7963bde24220d1be5ede023033/Linux/Linux_2k.log",
+    "sha256": "b3e20bc1afe732ab1bf3ed1de4bf9c809e4194e02f7dea911d918e5342e8e173",
+    "size": 216485
+  },
+  "Linux_2k.log_structured.csv": {
+    "url": "https://raw.githubusercontent.com/logpai/loghub/dd61d0952749ee7963bde24220d1be5ede023033/Linux/Linux_2k.log_structured.csv",
+    "sha256": "7c86d7b0ecb961a25f00d9475a154df97613b9974f31ce142a146caa2017c71e",
+    "size": 327804
+  },
+  "OpenSSH_2k.log": {
+    "url": "https://raw.githubusercontent.com/logpai/loghub/dd61d0952749ee7963bde24220d1be5ede023033/OpenSSH/OpenSSH_2k.log",
+    "sha256": "1e4912727fa88245113d41b16a0cd25ceadba7f931e1c406542885b91254264f",
+    "size": 225216
+  },
+  "OpenSSH_2k.log_structured.csv": {
+    "url": "https://raw.githubusercontent.com/logpai/loghub/dd61d0952749ee7963bde24220d1be5ede023033/OpenSSH/OpenSSH_2k.log_structured.csv",
+    "sha256": "c0996a11545f4b94b435993760afa441a9e373f7bfc9e787afdb8e62f65acb4f",
+    "size": 357677
+  },
+  "Zookeeper_2k.log": {
+    "url": "https://raw.githubusercontent.com/logpai/loghub/dd61d0952749ee7963bde24220d1be5ede023033/Zookeeper/Zookeeper_2k.log",
+    "sha256": "e40e0af5ef9eb6e4097200f260b9d1f626b3676f861a432e87977242e75543d8",
+    "size": 279891
+  },
+  "Zookeeper_2k.log_structured.csv": {
+    "url": "https://raw.githubusercontent.com/logpai/loghub/dd61d0952749ee7963bde24220d1be5ede023033/Zookeeper/Zookeeper_2k.log_structured.csv",
+    "sha256": "e4a450c67595828103cfab049d971f54eee778fdded061222ba6581bed2a210a",
+    "size": 372360
+  },
+  "shop.txt": {
+    "url": "https://zenodo.org/api/records/18895701/files/domain.access.log-20251208.anonymized.txt/content",
+    "sha256": "d60f8cf9a907a7d70df201e8d931b5df6d3d384e21ed058551cc154089b84f59",
+    "size": 28630570
+  }
+}

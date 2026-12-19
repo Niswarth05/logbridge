@@ -27,6 +27,7 @@ logbridge = ["dashboard.html", "dashboard/*.css", "dashboard/*.js", "swagger_ui/
 [tool.pytest.ini_options]
 minversion = "8.4"
 testpaths = ["tests"]
+pythonpath = ["."]
 addopts = "--strict-config --strict-markers"
 
 [tool.ruff]

@@ -28,6 +28,17 @@ The core CLI runs offline with the Python standard library. The dashboard and AP
 PIP_NO_INDEX=1 PIP_FIND_LINKS=/path/to/wheelhouse make install
 ```
 
+## Evaluate real-world formats
+
+The [Stage 7A report](docs/evaluation/real-world-evaluation.md) documents the sources, research-use terms, held-out methodology, results and limitations. Review the terms before acquisition. The first command downloads the pinned public files to an ignored directory. Subsequent evaluations run offline and write aggregate JSON to `dist/stage7a.json`.
+
+```sh
+.venv/bin/python -m benchmarks.real.acquire dist/real-data
+make benchmark-real
+```
+
+Set `REAL_DATA` and `REAL_REPORT` to use other local paths. Normal unit tests require no external data. Native firewall CSV and labeled Zeek TSV blocked parser generation. The successful key-value controls required an explicit conversion.
+
 ## Parse a UFW log file
 
 Activate `.venv` and select the UFW parser explicitly.
