@@ -1,6 +1,5 @@
 """Read-only filtering of the saved event JSON, independent of the CLI."""
 
-import re
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing
@@ -9,7 +8,7 @@ from ipaddress import ip_address
 from pathlib import Path
 
 from logbridge.collection_queries import present_provenance_tables
-from logbridge.normalization import normalize_iso_timestamp
+from logbridge.event_index import indexed, time_key
 from logbridge.storage import connect_read_only, has_events_table
 
 _EQUALITY_FIELDS = (
@@ -33,18 +32,6 @@ _RANGES = (
     ("limit", 1, _SQLITE_MAX_INTEGER),
     ("offset", 0, _SQLITE_MAX_INTEGER),
 )
-_ISO_INSTANT = re.compile(
-    r"[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}"
-    r"(?::[0-9]{2}(?:\.[0-9]{1,6})?)?(?:Z|[+-][0-9]{2}:?[0-9]{2})"
-)
-_TIME_SQL = "logbridge_time_key(json_extract(event_json, '$.normalized_timestamp'))"
-
-
-def _time_key(value: object) -> str | None:
-    if not isinstance(value, str) or not _ISO_INSTANT.fullmatch(value):
-        return None
-    timestamp, _ = normalize_iso_timestamp(value)
-    return timestamp.isoformat(timespec="microseconds") if timestamp else None
 
 
 def _option(field: str) -> str:
@@ -130,7 +117,7 @@ class EventQuery:
         for field in ("since", "until"):
             value = getattr(self, field)
             if value is not None:
-                key = _time_key(value)
+                key = time_key(value)
                 if key is None:
                     raise ValueError(
                         f"{_option(field)} requires a timezone-aware ISO timestamp"
@@ -145,18 +132,22 @@ class EventQuery:
 
 
 def _where(
-    connection: sqlite3.Connection, query: EventQuery
+    connection: sqlite3.Connection, query: EventQuery, fast: bool
 ) -> tuple[str, list[str | int]]:
     conditions = []
     parameters: list[str | int] = []
     for field, key in _EQUALITY_FIELDS:
         value = getattr(query, field)
         if value is not None:
-            conditions.append("json_extract(event_json, ?) = ?")
-            parameters.extend((f"$.{key}", value))
+            # Keys come only from the constant allowlist above.
+            column = key if fast else f"json_extract(event_json, '$.{key}')"
+            conditions.append(f"{column} = ?")
+            parameters.append(value)
     if query.has_warnings is not None:
         conditions.append(
-            "(coalesce(json_array_length(event_json, '$.validation_warnings'), 0) > 0) = ?"
+            "has_warnings = ?"
+            if fast
+            else "(coalesce(json_array_length(event_json, '$.validation_warnings'), 0) > 0) = ?"
         )
         parameters.append(int(query.has_warnings))
     for value, table, key in (
@@ -187,7 +178,7 @@ def _where(
         )
     for operator, bound in ((">=", query.since), ("<=", query.until)):
         if bound is not None:
-            conditions.append(f"{_TIME_SQL} {operator} ?")
+            conditions.append(f"{_order_key(fast)} {operator} ?")
             parameters.append(bound)
     return (" WHERE " + " AND ".join(conditions) if conditions else ""), parameters
 
@@ -205,20 +196,32 @@ def search_events(path: Path, query: EventQuery) -> Iterator[str]:
     """Yield the original saved JSON for one page of matching events."""
     with closing(connect_read_only(path)) as connection:
         connection.create_function(
-            "logbridge_time_key", 1, _time_key, deterministic=True
+            "logbridge_time_key", 1, time_key, deterministic=True
         )
-        where, parameters = _where(connection, query)
-        yield from _select_page(connection, query, where, parameters)
+        connection.execute("BEGIN")
+        fast = indexed(connection)
+        where, parameters = _where(connection, query, fast)
+        yield from _select_page(connection, query, where, parameters, fast)
 
 
 def count_events(path: Path, query: EventQuery) -> int:
     """Count every matching event, independent of the requested page."""
     with closing(connect_read_only(path)) as connection:
         connection.create_function(
-            "logbridge_time_key", 1, _time_key, deterministic=True
+            "logbridge_time_key", 1, time_key, deterministic=True
         )
-        where, parameters = _where(connection, query)
-        return _count(connection, where, parameters)
+        connection.execute("BEGIN")
+        fast = indexed(connection)
+        where, parameters = _where(connection, query, fast)
+        return _count(connection, where, parameters, fast)
+
+
+def _order_key(fast: bool) -> str:
+    return (
+        "time_key"
+        if fast
+        else "logbridge_time_key(json_extract(event_json, '$.normalized_timestamp'))"
+    )
 
 
 def _select_page(
@@ -226,10 +229,18 @@ def _select_page(
     query: EventQuery,
     where: str,
     parameters: list[str | int],
+    fast: bool,
 ) -> Iterator[str]:
+    # Read the potentially large payload only for rows on this page.
+    source = "event_search" if fast else "events"
+    payload = (
+        "(SELECT event_json FROM events WHERE events.event_id=event_search.event_id)"
+        if fast
+        else "event_json"
+    )
     rows = connection.execute(
-        f"SELECT event_json FROM events{where} "
-        f"ORDER BY {_TIME_SQL} DESC, event_id ASC LIMIT ? OFFSET ?",
+        f"SELECT {payload} FROM {source}{where} "
+        f"ORDER BY {_order_key(fast)} DESC, event_id ASC LIMIT ? OFFSET ?",
         (*parameters, query.limit, query.offset),
     )
     for (payload,) in rows:
@@ -237,10 +248,11 @@ def _select_page(
 
 
 def _count(
-    connection: sqlite3.Connection, where: str, parameters: list[str | int]
+    connection: sqlite3.Connection, where: str, parameters: list[str | int], fast: bool
 ) -> int:
+    source = "event_search" if fast else "events"
     return connection.execute(
-        f"SELECT COUNT(*) FROM events{where}", parameters
+        f"SELECT COUNT(*) FROM {source}{where}", parameters
     ).fetchone()[0]
 
 
@@ -248,11 +260,12 @@ def search_page(path: Path, query: EventQuery) -> tuple[list[str], int]:
     """Return a page and its total count from the same read snapshot."""
     with closing(connect_read_only(path)) as connection:
         connection.create_function(
-            "logbridge_time_key", 1, _time_key, deterministic=True
+            "logbridge_time_key", 1, time_key, deterministic=True
         )
         connection.execute("BEGIN")
         if not has_events_table(connection):
             return [], 0
-        where, parameters = _where(connection, query)
-        total = _count(connection, where, parameters)
-        return list(_select_page(connection, query, where, parameters)), total
+        fast = indexed(connection)
+        where, parameters = _where(connection, query, fast)
+        total = _count(connection, where, parameters, fast)
+        return list(_select_page(connection, query, where, parameters, fast)), total

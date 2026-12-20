@@ -91,6 +91,7 @@ def test_review_commit_history_and_version_chain(active):
     assert result.status_code == 200, result.text
     assert result.json()["samples"] == first["samples"]
     assert not result.json()["replayed"] and confirm(client, first).json()["replayed"]
+    assert client.get("/api/v1/stats").json()["by_parser"] == {"nginx": 4, "demo": 3}
     assert client.get(path).json()["successful"] == 3
     assert client.get(BASE + "?group_id=" + group).json()["total"] == 1
     page = client.get("/api/v1/events?reprocessing_batch=" + first["batch_id"]).json()
@@ -124,6 +125,9 @@ def test_review_commit_history_and_version_chain(active):
     assert second["repeat_count"] == 3 and confirm(client, second).status_code == 422
     assert snapshot(db) == prior
     assert confirm(client, second, allow_repeat=True).status_code == 200
+    counts = client.get("/api/v1/stats").json()
+    assert counts["by_parser"] == {"nginx": 4, "demo": 6}
+    assert counts["by_event_type"]["updated"] == 3
     assert (
         list_batches(db, limit=1, offset=1)["batches"][0]["batch_id"]
         == first["batch_id"]

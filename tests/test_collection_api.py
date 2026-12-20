@@ -135,6 +135,7 @@ def test_simultaneous_collectors_imports_and_reads(tmp_path: Path) -> None:
             )
         )
 
+        assert client.get(f"{_API}/stats").json()["total_events"] == 0
         first = workers.submit(sender.sendto, b"synthetic unrecognized payload", udp)
         commit = workers.submit(
             client.post,
@@ -148,6 +149,9 @@ def test_simultaneous_collectors_imports_and_reads(tmp_path: Path) -> None:
         assert (
             first.result(timeout=5) > 0 and commit.result(timeout=5).status_code == 200
         )
+        overview = client.get(f"{_API}/stats").json()
+        assert overview["total_events"] == 4
+        assert overview["by_parser"] == {"ufw": 2, "ssh": 1, "nginx": 1}
         stop_udp.set()
         stop_tcp.set()
         assert udp_result.result(timeout=5) == CollectorStats(2, 1, 1, 0)

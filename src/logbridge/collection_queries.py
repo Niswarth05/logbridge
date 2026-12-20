@@ -15,7 +15,31 @@ _PROVENANCE = (
     ("tcp", "tcp_event_provenance"),
 )
 _STATUSES = ("running", "stopped", "stale", "failed")
-_COUNTERS = ("received", "accepted", "rejected", "dropped")
+_COUNTERS = (
+    "received",
+    "accepted",
+    "rejected",
+    "dropped",
+    "pending",
+    "failed_persistence",
+    "queue_dropped",
+)
+
+
+def _counter_columns(db: sqlite3.Connection) -> dict[str, str]:
+    columns = {row[1] for row in db.execute("PRAGMA table_info(collector_sessions)")}
+    return {
+        key: (
+            "received-accepted-rejected-dropped"
+            if key == "pending"
+            else key
+            if key in columns
+            else "0"
+        )
+        for key in _COUNTERS
+    }
+
+
 _STALENESS = timedelta(seconds=STALE_AFTER_SECONDS)
 _ACTIVITY_MINUTES = 10
 _LABEL_MAX_CHARS = 120
@@ -266,10 +290,13 @@ def list_sessions(
             if {"registry_revision", "registry_error"} <= columns
             else "NULL AS registry_revision,NULL AS registry_error"
         )
+        counters = ", ".join(
+            f"{expr} AS {key}" for key, expr in _counter_columns(connection).items()
+        )
         rows = connection.execute(
             f"""
             SELECT {registry},session_id, transport, listen_host, listen_port, started_at, heartbeat_at,
-                   ended_at, received, accepted, rejected, dropped, active_connections,
+                   ended_at, {counters}, active_connections,
                    failure_code, {_EFFECTIVE_STATUS} AS status
             FROM collector_sessions ORDER BY started_at DESC, session_id ASC LIMIT ? OFFSET ?
             """,
@@ -320,11 +347,14 @@ def collection_stats(path: Path) -> dict[str, object]:
     active_tcp_connections = 0
     with _snapshot(path) as connection:
         if _has_table(connection, "collector_sessions"):
+            counters = ", ".join(
+                f"SUM({expr}) AS {key}"
+                for key, expr in _counter_columns(connection).items()
+            )
             for state in connection.execute(
                 f"""
                 SELECT {_EFFECTIVE_STATUS} AS effective_status, COUNT(*) AS sessions,
-                       SUM(received) AS received, SUM(accepted) AS accepted,
-                       SUM(rejected) AS rejected, SUM(dropped) AS dropped,
+                       {counters},
                        COALESCE(SUM(active_connections) FILTER (WHERE transport = 'tcp'), 0)
                            AS tcp_connections
                 FROM collector_sessions GROUP BY effective_status

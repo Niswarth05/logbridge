@@ -55,6 +55,13 @@ class CollectorStats:
     accepted: int = 0
     rejected: int = 0
     dropped: int = 0
+    failed_persistence: int = 0
+    queue_dropped: int = 0
+
+    @property
+    def pending(self) -> int:
+        """Received work still awaiting disposition. Dropped includes write failures."""
+        return self.received - self.accepted - self.rejected - self.dropped
 
 
 def _utc_now() -> str:
@@ -68,6 +75,11 @@ def initialize_monitor_tables(connection: sqlite3.Connection) -> None:
     columns = {
         row[1] for row in connection.execute("PRAGMA table_info(collector_sessions)")
     }
+    for name in ("failed_persistence", "queue_dropped"):
+        if name not in columns:
+            connection.execute(
+                f"ALTER TABLE collector_sessions ADD COLUMN {name} INTEGER DEFAULT 0 NOT NULL"
+            )
     if "registry_revision" not in columns:
         connection.execute(
             "ALTER TABLE collector_sessions ADD COLUMN registry_revision INTEGER"
@@ -159,7 +171,7 @@ class CollectionSession:
                 """UPDATE collector_sessions SET
                     heartbeat_at = ?, ended_at = ?, received = ?, accepted = ?,
                     rejected = ?, dropped = ?, active_connections = ?, status = ?,
-                    failure_code = ?,registry_revision=?,registry_error=? WHERE session_id = ?""",
+                    failure_code = ?,registry_revision=?,registry_error=?, failed_persistence=?,queue_dropped=? WHERE session_id = ?""",
                 (
                     now,
                     ended_at,
@@ -172,6 +184,8 @@ class CollectionSession:
                     failure_code,
                     self.registry_revision,
                     self.registry_error,
+                    stats.failed_persistence,
+                    stats.queue_dropped,
                     self.session_id,
                 ),
             )

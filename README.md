@@ -51,7 +51,7 @@ make benchmark-performance
 make benchmark-performance PERF_ARGS='--sections parse registry --counts 1000 10000 --seed 73 --repetitions 3'
 ```
 
-The full run also profiles the verified Stage 7A development corpus if it is available locally. It never downloads data. See the [Stage 7B.1 baseline](docs/evaluation/performance.md) for limits, measured results, skipped cases and comparison instructions. Performance runs are separate from `make test`, which checks the harness with small fixtures and no speed thresholds.
+The full run also profiles the verified Stage 7A development corpus if it is available locally. It never downloads data. See the [Stage 7B.1 baseline](docs/evaluation/performance.md) for limits, measured results, skipped cases and comparison instructions. The [Stage 7B.2 comparison](docs/evaluation/performance-optimization.md) includes the separate batch, WAL, burst and post-commit latency experiments. Performance runs are separate from `make test`, which checks the harness with small fixtures and no speed thresholds.
 
 ## Parse a UFW log file
 
@@ -245,6 +245,8 @@ logbridge get EVENT_ID --db events.sqlite3
 
 Replace `EVENT_ID` with an `event_id` from the first command's JSON Lines output. With `--db`, LogBridge commits each event to SQLite before printing the same JSON. The mixed fixture still exits `1` for line 2, and all four valid events are available to `get`.
 
+The file command defaults to one transaction per event. For regular files, opt in to bounded batches with `--db`. For example, run `logbridge parse datasets/samples/nginx.log --parser auto --db events.sqlite3 --batch-size 25 --flush-ms 10`. Each batch commits before its first JSON line is printed. Rows stay in input order. A failed batch produces no success output. A crash after commit can leave rows in the database that never reached stdout. Check the database before retrying a file.
+
 Storage is optional. A write error stops parsing and leaves previously committed events available. Lookups open the database read-only and return exit status `1` for a missing database or event ID. The database contains the original log text, so keep it with your local log data.
 
 ## Verify a saved event
@@ -276,7 +278,7 @@ Filters combine with AND. Use `--source-ip`, `--destination-ip`, `--source-port`
 
 Search returns the original stored JSON as JSON Lines, newest normalized event time first, with event ID in ascending order for ties. Without time bounds, events with unknown timestamps appear last. `--since` and `--until` are inclusive, require an explicit time zone, and exclude events without a known normalized timestamp.
 
-The default page contains up to 100 matches. Use `--limit` to set the page size and `--offset` to skip matches. `--count` prints the total as a single integer regardless of pagination. Search opens current and legacy databases read-only and uses SQLite's JSON functions to filter saved events.
+The default page contains up to 100 matches. Use `--limit` to set the page size and `--offset` to skip matches. `--count` prints the total as a single integer regardless of pagination. Search opens current and legacy databases read-only. The first event writer builds a separate search table and indexes in one transaction. Plan for extra storage and a write lock during this one-time backfill. Reads use the original JSON when the search table is absent or incomplete. Neither path reserializes saved events.
 
 ## Collect UDP Syslog
 
@@ -296,7 +298,7 @@ logger --udp --server 127.0.0.1 --port 1514 --rfc3164 --tag sshd \
 logbridge search --db events.sqlite3 --parser ssh
 ```
 
-Press **Ctrl+C** or send `SIGTERM` to stop receiving and finish work already in the application's queue. The collector reports `received`, `accepted`, `rejected`, and `dropped` on stderr. The defaults are 8 KiB per datagram and 256 pending datagrams. Oversized, malformed, unsupported, and invalid UTF-8 messages count as rejected. A full queue drops the arriving datagram. A database write failure stops the collector with a nonzero status. The failed event and any remaining queued datagrams count as dropped.
+Press **Ctrl+C** or send `SIGTERM` to stop receiving and finish work already in the application's queue. The collector reports `received`, `accepted`, `rejected`, and `dropped` on stderr. The defaults are 8 KiB per datagram and 256 pending datagrams. Oversized, malformed, unsupported, and invalid UTF-8 messages count as rejected. A full queue drops the arriving datagram. A database write failure stops the collector with a nonzero status. The failed batch and remaining queued datagrams count as dropped.
 
 For each accepted event, the collector saves its original datagram bytes as a BLOB in `udp_event_provenance`, linked by event ID. The row records the observed sender IP and port, the local UTC reception time, and the transport. The normalized event's network endpoints and timestamp come from the log text, and `raw_log` retains the full decoded datagram including its priority prefix and line ending. Use `logbridge.collector_storage.load_udp_provenance` for read-only access in Python. The existing event digest covers event JSON. The separate transport row is outside that digest.
 
@@ -330,7 +332,11 @@ TCP delivery acknowledges bytes at the transport layer. It cannot confirm that L
 
 ### Collection persistence
 
-A collector counts a message as accepted after SQLite commits its event JSON, event SHA-256, original message bytes, transport provenance, and session link in one transaction. A failed write rolls back that message and stops the collector with a nonzero status. Earlier commits remain available. Buffered messages can be lost if the process exits before committing them, and the transports provide no application-level persistence acknowledgment. Session counters are saved separately at heartbeats and shutdown.
+Both transports default to `--batch-size 25 --flush-ms 10`. Use `--batch-size 1` to commit each event separately. The limits are 1–100 events and 1–1,000 ms. The timer starts with the first staged event. It bounds intentional waiting. Parsing, queueing, lock contention and disk writes can add latency. File ingestion checks the timer between records and flushes before diagnostics and at EOF.
+
+A collector counts a message as accepted after SQLite commits its event JSON, SHA-256, search fields, original bytes, transport provenance, session link and acceptance checkpoint together. A failed transaction rolls back the batch and stops collection with a nonzero status. Earlier commits remain available. Ctrl+C and SIGTERM drain complete messages already read. A crash can lose queued and staged work. Neither transport acknowledges persistence.
+
+The CLI summary and collection APIs expose `pending = received - accepted - rejected - dropped`. The existing `dropped` total includes `queue_dropped` (UDP queue full), `failed_persistence` (failed event batch) and unattempted work abandoned on fatal errors. Do not add these subsets to the total. Older sessions lack this breakdown and show zero for the new subsets.
 
 Collectors add provenance and session tables as needed. Existing event JSON and recorded digests stay byte-for-byte intact, and historical events with no recorded digest retain that status.
 
@@ -346,7 +352,7 @@ logbridge serve --db events.sqlite3
 
 Open **Sources** in the dashboard. The page refreshes every three seconds and can be paused. It shows collector sessions and counters, accepted events per UTC minute, and recent diagnostic counts. A source is an observed peer IP and transport pair derived from accepted events. Select a source or session to see its events, and use **Edit label** to give a source a descriptive name. Active TCP connections are a separate count. UDP sends individual datagrams, and an observed IP may belong to a relay or be spoofed. Source labels and observed addresses provide no authentication.
 
-Collectors record a heartbeat about once a second. A saved running session becomes **Stale** after 15 seconds without a heartbeat. A graceful exit records **Stopped**. **Failed** requires a recorded failure. If SQLite is unavailable at termination, stderr reports the failure and the session can age into **Stale**, with its termination time unknown. Counters are sampled at heartbeat time and saved again at shutdown. The database keeps the latest 500 diagnostic entries with codes and counts, without raw log content.
+Collectors record a heartbeat about once a second. A saved running session becomes **Stale** after 15 seconds without a heartbeat. A graceful exit records **Stopped**. **Failed** requires a recorded failure. If SQLite is unavailable at termination, stderr reports the failure and the session can age into **Stale**, with its termination time unknown. Heartbeats and shutdown refresh the counters between event checkpoints. A stale session shows only its last saved observations. The database keeps the latest 500 diagnostic entries with codes and counts, without raw log content.
 
 The event inspector shows the observed peer address and port, transport, reception time, session ID, and original payload size and SHA-256. Transport provenance and labels are separate from the digested event JSON. The payload SHA-256 is computed from the stored transport bytes for display. Existing collected events can appear as observed sources with an unknown collection session.
 

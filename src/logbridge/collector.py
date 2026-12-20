@@ -4,7 +4,7 @@ import re
 import socket
 import sqlite3
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager, suppress
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -16,6 +16,12 @@ from threading import Event as ThreadEvent
 from threading import Lock, Thread
 from typing import Literal, Protocol
 
+from logbridge.batching import (
+    DEFAULT_BATCH_SIZE,
+    DEFAULT_FLUSH_MS,
+    BatchWriter,
+    validate_window,
+)
 from logbridge.collection_monitor import CollectionSession, CollectorStats
 from logbridge.collector_storage import open_udp_database, save_udp_event
 from logbridge.event import Event
@@ -64,6 +70,8 @@ class _CollectorConfig:
     max_message_bytes: int
     queue_capacity: int
     retention: RetentionPolicy | None
+    batch_size: int
+    flush_ms: int
 
 
 class _Inbox:
@@ -84,9 +92,33 @@ class _Inbox:
             self._stats.rejected += 1
             self._diagnostics[code] += 1
 
-    def accepted(self) -> None:
+    def accepted(self, count: int) -> None:
         with self._lock:
-            self._stats.accepted += 1
+            self._stats.accepted += count
+
+    def failed(self, count: int) -> None:
+        with self._lock:
+            self._stats.failed_persistence += count
+
+    def checkpoint(self, db: sqlite3.Connection, session_id: str, count: int) -> None:
+        """Publish committed counts with the events, including across a crash."""
+        with self._lock:
+            stats = replace(self._stats)
+        updated = db.execute(
+            """UPDATE collector_sessions SET received=?,accepted=?,rejected=?,dropped=?,
+                   queue_dropped=? WHERE session_id=?""",
+            (
+                stats.received,
+                stats.accepted + count,
+                stats.rejected,
+                stats.dropped,
+                stats.queue_dropped,
+                session_id,
+            ),
+        )
+
+        if updated.rowcount != 1:
+            raise sqlite3.IntegrityError("missing collector checkpoint")
 
     def adjust_connections(self, change: int) -> None:
         with self._lock:
@@ -109,6 +141,7 @@ class _Inbox:
         except Full:
             with self._lock:
                 self._stats.dropped += 1
+                self._stats.queue_dropped += 1
                 self._diagnostics["queue_full"] += 1
             return False
         return True
@@ -153,6 +186,7 @@ class _SaveEvent(Protocol):
         sender_port: int,
         received_at: datetime,
         session_id: str | None = None,
+        in_batch: bool = False,
     ) -> None: ...
 
 
@@ -248,6 +282,7 @@ def _process_messages(
     stats: CollectorStats,
     transport: str,
     unknowns: UnknownStore | None,
+    config: _CollectorConfig,
 ) -> None:
     finished = ThreadEvent()
     receive_error: Exception | None = None
@@ -261,16 +296,49 @@ def _process_messages(
         finally:
             finished.set()
 
+    def persist(
+        db: sqlite3.Connection, items: Sequence[tuple[Event, _Message]]
+    ) -> None:
+        for event, message in items:
+            save_event(
+                db,
+                event,
+                payload=message.payload,
+                sender_ip=message.sender_ip,
+                sender_port=message.sender_port,
+                received_at=message.received_at,
+                session_id=session.session_id,
+                in_batch=True,
+            )
+        inbox.checkpoint(db, session.session_id, len(items))
+
+    batch = BatchWriter(database, persist, config.batch_size, config.flush_ms)
+
+    def flush() -> None:
+        if batch:
+            try:
+                committed = batch.flush()
+            except sqlite3.Error:
+                inbox.failed(len(batch))
+                raise
+            inbox.accepted(len(committed))
+
     receiver = Thread(target=run_receiver, name=f"logbridge-{transport}-receiver")
     receiver.start()
     try:
         while True:
             if session.heartbeat_due():
+                flush()
                 parse_record.refresh()
                 inbox.flush(session)
+            timeout = batch.wait(_POLL_SECONDS)
+            if timeout == 0:
+                flush()
+                continue
             try:
-                message = inbox.queue.get(timeout=_POLL_SECONDS)
+                message = inbox.queue.get(timeout=timeout)
             except Empty:
+                flush()
                 if finished.is_set() and inbox.queue.empty():
                     break
                 continue
@@ -284,6 +352,8 @@ def _process_messages(
                 )
                 inbox.reject(code, already_counted=True)
                 if isinstance(error, UnrecognizedFormat) and unknowns is not None:
+                    # Retention owns its own transaction. Finish earlier events first.
+                    flush()
                     unknowns.retain(
                         message.payload,
                         received_at=message.received_at,
@@ -294,16 +364,7 @@ def _process_messages(
                         session_id=session.session_id,
                     )
                 continue
-            save_event(
-                database,
-                event,
-                payload=message.payload,
-                sender_ip=message.sender_ip,
-                sender_port=message.sender_port,
-                received_at=message.received_at,
-                session_id=session.session_id,
-            )
-            inbox.accepted()
+            batch.append((event, message))
     finally:
         inbox.aborted.set()
         receiver.join()
@@ -344,6 +405,7 @@ def _run_collection(
     registry: ParserRegistry,
     backlog: int = 0,
 ) -> CollectorStats:
+    validate_window(config.batch_size, config.flush_ms)
     address = ip_address(config.host)
     if type(config.port) is not int or not 0 <= config.port <= 65535:
         raise ValueError("port must be between 0 and 65535")
@@ -400,6 +462,7 @@ def _run_collection(
                         stats,
                         transport,
                         unknowns,
+                        config,
                     )
                 inbox.flush(session, finished=True)
             except BaseException as error:
@@ -445,6 +508,8 @@ def collect_udp(
     retention: RetentionPolicy | None = None,
     max_message_bytes: int = DEFAULT_MAX_MESSAGE_BYTES,
     queue_capacity: int = DEFAULT_QUEUE_CAPACITY,
+    batch_size: int = DEFAULT_BATCH_SIZE,
+    flush_ms: int = DEFAULT_FLUSH_MS,
     on_ready: Callable[[str, int], None] | None = None,
 ) -> CollectorStats:
     """Store one supported log per UDP datagram until stopping or a fatal failure.
@@ -453,7 +518,14 @@ def collect_udp(
     queue, and a database error stops receiving and reports uncommitted work.
     """
     config = _CollectorConfig(
-        host, port, parser_name, max_message_bytes, queue_capacity, retention
+        host,
+        port,
+        parser_name,
+        max_message_bytes,
+        queue_capacity,
+        retention,
+        batch_size,
+        flush_ms,
     )
     return _run_collection(
         database,

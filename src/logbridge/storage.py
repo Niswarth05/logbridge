@@ -7,6 +7,8 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Literal
 
+from logbridge.event_index import initialize_index, project
+
 _CREATE_EVENTS = """
 CREATE TABLE IF NOT EXISTS events (
     event_id TEXT NOT NULL PRIMARY KEY,
@@ -20,6 +22,7 @@ CREATE TABLE IF NOT EXISTS events (
 def open_event_database(path: Path) -> Iterator[sqlite3.Connection]:
     """Open a writable event database, adding digest storage when needed."""
     with closing(sqlite3.connect(path.absolute())) as connection:
+        connection.execute("PRAGMA foreign_keys=ON")
         with connection:
             # Serialize schema changes across concurrent ingestion processes.
             connection.execute("BEGIN IMMEDIATE")
@@ -33,6 +36,7 @@ def initialize_event_table(connection: sqlite3.Connection) -> None:
     columns = connection.execute("PRAGMA table_info(events)").fetchall()
     if not any(column[1] == "sha256" for column in columns):
         connection.execute("ALTER TABLE events ADD COLUMN sha256 TEXT")
+    initialize_index(connection)
 
 
 def event_sha256(event_json: str) -> str:
@@ -52,10 +56,14 @@ def insert_events(
     connection: sqlite3.Connection, events: Iterable[tuple[str, str]]
 ) -> None:
     """Insert event payloads and digests inside a caller-owned transaction."""
-    connection.executemany(
-        "INSERT INTO events (event_id, event_json, sha256) VALUES (?, ?, ?)",
-        ((event_id, payload, event_sha256(payload)) for event_id, payload in events),
-    )
+    for event_id, payload in events:
+        row = connection.execute(
+            "INSERT INTO events (event_id, event_json, sha256) VALUES (?, ?, ?)",
+            (event_id, payload, event_sha256(payload)),
+        )
+        if row.rowcount != 1:
+            raise sqlite3.IntegrityError("event insertion was skipped")
+        project(connection, event_id)
 
 
 def connect_read_only(path: Path) -> sqlite3.Connection:

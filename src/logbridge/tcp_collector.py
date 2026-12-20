@@ -11,6 +11,7 @@ from threading import BoundedSemaphore
 from threading import Event as ThreadEvent
 from time import monotonic
 
+from logbridge.batching import DEFAULT_BATCH_SIZE, DEFAULT_FLUSH_MS
 from logbridge.collector import (
     _POLL_SECONDS,
     DEFAULT_HOST,
@@ -146,6 +147,8 @@ def collect_tcp(
     retention: RetentionPolicy | None = None,
     max_message_bytes: int = DEFAULT_MAX_MESSAGE_BYTES,
     queue_capacity: int = DEFAULT_QUEUE_CAPACITY,
+    batch_size: int = DEFAULT_BATCH_SIZE,
+    flush_ms: int = DEFAULT_FLUSH_MS,
     max_connections: int = DEFAULT_MAX_CONNECTIONS,
     idle_timeout: float = DEFAULT_IDLE_TIMEOUT,
     on_ready: Callable[[str, int], None] | None = None,
@@ -160,7 +163,14 @@ def collect_tcp(
     if not isfinite(idle_timeout) or idle_timeout <= 0:
         raise ValueError("idle timeout must be finite and positive")
     config = _CollectorConfig(
-        host, port, parser_name, max_message_bytes, queue_capacity, retention
+        host,
+        port,
+        parser_name,
+        max_message_bytes,
+        queue_capacity,
+        retention,
+        batch_size,
+        flush_ms,
     )
     return _run_collection(
         database,

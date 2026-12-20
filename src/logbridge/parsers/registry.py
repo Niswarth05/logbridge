@@ -102,5 +102,37 @@ def record_parser(
     """Select an explicit parser or detect the format of each original record."""
     if parser_name == "auto":
         parsers = tuple(factory() for factory in registry.values())
-        return partial(_parse_auto, parsers=parsers)
+        if len(parsers) <= len(PARSERS):
+            return partial(_parse_auto, parsers=parsers)
+        return _prefix_selection(parsers)
     return registry[parser_name]().parse
+
+
+def _prefix_selection(parsers: Sequence[Parser[Any]]) -> Callable[[str], Event]:
+    """Shortlist only detectors whose mandatory literal prefix proves exclusion."""
+    always = []
+    buckets: dict[int, dict[str, list[Parser[Any]]]] = {}
+    for parser in parsers:
+        if (
+            isinstance(parser, DeclarativeParser)
+            and type(parser).detect is DeclarativeParser.detect
+            and type(parser).recognizes_incomplete is Parser.recognizes_incomplete
+            and parser.definition.schema_version == 1
+            and parser.definition.prefix
+        ):
+            prefix = parser.definition.prefix
+            buckets.setdefault(len(prefix), {}).setdefault(prefix, []).append(parser)
+        else:
+            always.append(parser)
+    # With diverse prefix lengths, scanning is cheaper than repeated slicing.
+    if not buckets or len(buckets) > 8:
+        return partial(_parse_auto, parsers=parsers)
+
+    def select(raw: str) -> Event:
+        candidates = always
+        for width, by_prefix in buckets.items():
+            if matches := by_prefix.get(raw[:width]):
+                candidates = candidates + matches
+        return _parse_auto(raw, candidates)
+
+    return select

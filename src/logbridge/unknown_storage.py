@@ -1,6 +1,7 @@
 """Bounded SQLite retention for records rejected by every format detector."""
 
 import sqlite3
+from collections import OrderedDict
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -85,7 +86,7 @@ class UnknownStore:
     def __init__(self, connection: sqlite3.Connection, policy: RetentionPolicy):
         self._db = connection
         self._policy = policy
-        self._profiles: dict[bytes, Shape] = {}
+        self._profiles: OrderedDict[tuple[str, bytes], Shape] = OrderedDict()
         connection.execute("PRAGMA foreign_keys = ON")
         with connection:
             connection.execute("BEGIN IMMEDIATE")
@@ -168,7 +169,7 @@ class UnknownStore:
         ).fetchall()
         if len(rows) <= limit:
             return
-        # Cache only value-free profiles of the last window. The digest excludes one
+        # Cache value-free shapes across interleaved windows. The digest excludes one
         # record terminator for comparison. The stored digest still covers every byte.
         profiles = []
         for _, raw in rows:
@@ -178,12 +179,17 @@ class UnknownStore:
                 else raw.removesuffix(b"\n")
             )
             key = sha256(body).digest()
-            shape = self._profiles.get(key)
+            cache_key = (group_id, key)
+            shape = self._profiles.get(cache_key)
             if shape is None:
                 shape = describe(body.decode(), group_id.removeprefix("v1-"))
+                self._profiles[cache_key] = shape
+                if len(self._profiles) > 256:
+                    self._profiles.popitem(last=False)
+            else:
+                self._profiles.move_to_end(cache_key)
             profiles.append((key, shape))
         keep = representatives(profiles, limit)
-        self._profiles = dict(profiles[i] for i in keep)
         self._db.executemany(
             "DELETE FROM unknown_samples WHERE sample_id=?",
             [(row[0],) for index, row in enumerate(rows) if index not in keep],

@@ -3,7 +3,7 @@
 import json
 import sqlite3
 from collections.abc import Iterator
-from contextlib import AbstractContextManager, closing, contextmanager
+from contextlib import AbstractContextManager, closing, contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -96,6 +96,7 @@ def _save_event(
     sender_port: int,
     received_at: datetime,
     session_id: str | None,
+    in_batch: bool,
 ) -> None:
     if received_at.utcoffset() is None:
         raise ValueError(
@@ -103,9 +104,11 @@ def _save_event(
         )
     event_id = str(event.event_id)
     event_json = json.dumps(event.to_dict())
-    with connection:
+    if in_batch and not connection.in_transaction:
+        raise RuntimeError("collector batch needs an active transaction")
+    with nullcontext() if in_batch else connection:
         insert_events(connection, ((event_id, event_json),))
-        connection.execute(
+        saved = connection.execute(
             f"""INSERT INTO {_TABLE_NAMES[transport]}
                (event_id, payload, sender_ip, sender_port, received_at, transport)
                VALUES (?, ?, ?, ?, ?, ?)""",
@@ -118,12 +121,16 @@ def _save_event(
                 transport,
             ),
         )
+        if saved.rowcount != 1:
+            raise sqlite3.IntegrityError("missing transport provenance")
         if session_id is not None:
-            connection.execute(
+            linked = connection.execute(
                 """INSERT INTO collection_event_sessions (event_id, session_id)
                     VALUES (?, ?)""",
                 (event_id, session_id),
             )
+            if linked.rowcount != 1:
+                raise sqlite3.IntegrityError("missing session link")
 
 
 def save_udp_event(
@@ -135,8 +142,9 @@ def save_udp_event(
     sender_port: int,
     received_at: datetime,
     session_id: str | None = None,
+    in_batch: bool = False,
 ) -> None:
-    """Commit the event, its JSON digest, and the received datagram together."""
+    """Save a datagram atomically, joining an explicit batch when requested."""
     _save_event(
         connection,
         event,
@@ -146,6 +154,7 @@ def save_udp_event(
         sender_port=sender_port,
         received_at=received_at,
         session_id=session_id,
+        in_batch=in_batch,
     )
 
 
@@ -158,8 +167,9 @@ def save_tcp_event(
     sender_port: int,
     received_at: datetime,
     session_id: str | None = None,
+    in_batch: bool = False,
 ) -> None:
-    """Commit the event, its JSON digest, and the received TCP message together."""
+    """Save a TCP message atomically, joining an explicit batch when requested."""
     _save_event(
         connection,
         event,
@@ -169,6 +179,7 @@ def save_tcp_event(
         sender_port=sender_port,
         received_at=received_at,
         session_id=session_id,
+        in_batch=in_batch,
     )
 
 

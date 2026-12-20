@@ -15,6 +15,12 @@ from typing import BinaryIO
 from uuid import uuid4
 
 from logbridge.activation import prepare_change, transition
+from logbridge.batching import (
+    DEFAULT_BATCH_SIZE,
+    DEFAULT_FLUSH_MS,
+    BatchWriter,
+    validate_window,
+)
 from logbridge.candidate_mapping import suggest_mappings
 from logbridge.collector import DEFAULT_HOST, DEFAULT_PORT, CollectorError, collect_udp
 from logbridge.event import Event
@@ -43,7 +49,7 @@ from logbridge.reprocessing import ReprocessingService
 from logbridge.reprocessing_storage import batch_detail, list_batches
 from logbridge.search import EventQuery, count_events, search_events
 from logbridge.storage import (
-    insert_event,
+    insert_events,
     load_event,
     open_event_database,
     verify_event,
@@ -90,6 +96,8 @@ def _parse_file(
     db_path: Path | None = None,
     *,
     bounded: bool = False,
+    batch_size: int = 1,
+    flush_ms: int = DEFAULT_FLUSH_MS,
     retention: RetentionPolicy | None = None,
 ) -> int:
     """Stream successful records to stdout and report failures with line numbers."""
@@ -102,6 +110,20 @@ def _parse_file(
                 db_path, "input log and database must be different files"
             )
         with path.open("rb") as records, storage as database:
+            batch = (
+                BatchWriter(database, insert_events, batch_size, flush_ms)
+                if database is not None
+                else None
+            )
+            buffered = 0
+
+            def publish() -> None:
+                nonlocal buffered
+                if batch:
+                    for _, payload in batch.flush():
+                        print(payload)
+                    buffered = 0
+
             unknowns = None
             if retention is not None:
                 assert database is not None
@@ -120,11 +142,19 @@ def _parse_file(
                     unrecognized = isinstance(error, UnrecognizedFormat)
                 else:
                     event_json = json.dumps(event.to_dict())
-                    if database is not None:
-                        insert_event(database, str(event.event_id), event_json)
-                    print(event_json)
+                    if batch is None:
+                        print(event_json)
+                    else:
+                        # json.dumps uses ASCII escaping. Avoid accumulating large lines.
+                        if buffered + len(event_json) > 8 * 1024 * 1024:
+                            publish()
+                        batch.append((str(event.event_id), event_json))
+                        buffered += len(event_json)
+                        if batch.wait(1) == 0 or buffered >= 8 * 1024 * 1024:
+                            publish()
                     continue
 
+                publish()
                 print(
                     f"logbridge: {display_path}:{line_number}: {message}",
                     file=sys.stderr,
@@ -148,6 +178,7 @@ def _parse_file(
                         return _storage_error(
                             db_path, f"unknown retention failed ({code})"
                         )
+            publish()
     except sqlite3.Error as error:
         assert db_path is not None
         return _storage_error(db_path, str(error))
@@ -235,6 +266,8 @@ def _collect(
     parser_name: str,
     registry: ParserRegistry,
     retention: RetentionPolicy | None,
+    batch_size: int,
+    flush_ms: int,
 ) -> int:
     stopping = False
 
@@ -266,6 +299,8 @@ def _collect(
                 parser_name=parser_name,
                 registry=registry,
                 retention=retention,
+                batch_size=batch_size,
+                flush_ms=flush_ms,
                 on_ready=announce,
             )
         except CollectorError as error:
@@ -277,7 +312,8 @@ def _collect(
             return 2
         print(
             f"logbridge: received={stats.received} accepted={stats.accepted} "
-            f"rejected={stats.rejected} dropped={stats.dropped}",
+            f"rejected={stats.rejected} dropped={stats.dropped} pending={stats.pending} "
+            f"failed_persistence={stats.failed_persistence} queue_dropped={stats.queue_dropped}",
             file=sys.stderr,
         )
         return exit_code
@@ -632,6 +668,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--db", type=Path, required=True, help="SQLite event database"
     )
     _retention_options(collect_command)
+    for command, size in ((parse_command, 1), (collect_command, DEFAULT_BATCH_SIZE)):
+        command.add_argument(
+            "--batch-size",
+            type=int,
+            default=size,
+            help=f"maximum records per durable write, 1–100 (default: {size})",
+        )
+        command.add_argument(
+            "--flush-ms",
+            type=int,
+            default=DEFAULT_FLUSH_MS,
+            help="maximum batching wait, 1–1000 ms (default: 10)",
+        )
 
     unknown_command = subcommands.add_parser(
         "unknown", help="inspect retained unknown formats read-only"
@@ -824,6 +873,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command in ("parse", "collect"):
         try:
+            validate_window(args.batch_size, args.flush_ms)
+        except ValueError as error:
+            parser.error(str(error))
+        if (
+            args.command == "parse"
+            and args.batch_size > 1
+            and (args.db is None or not args.file.is_file())
+        ):
+            parse_command.error("batching requires --db and a regular input file")
+        try:
             registry = _parse_registry(
                 args, parse_command if args.command == "parse" else collect_command
             )
@@ -838,6 +897,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             record_parser(args.parser, registry),
             args.db,
             bounded=bounded,
+            batch_size=args.batch_size,
+            flush_ms=args.flush_ms,
             retention=_retention_policy(args, parse_command),
         )
     if args.command == "collect":
@@ -849,6 +910,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.parser,
             registry,
             _retention_policy(args, collect_command),
+            args.batch_size,
+            args.flush_ms,
         )
     if args.command == "unknown":
         return _unknown_action(args, unknown_command)
