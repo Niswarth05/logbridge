@@ -6,6 +6,8 @@ Version 0.3.0 adds an investigation dashboard, a local HTTP API with offline Swa
 
 Version 0.4.0 adds live UDP and TCP Syslog collection, collector sessions, observed-source monitoring, and transport provenance. [Changelog](CHANGELOG.md)
 
+**Local security** — Use a private workstation and an owner-only database directory. Local clients share operator privileges. Read the [deployment and backup guide](SECURITY.md), [threat model](docs/security/threat-model.md) and [security review](docs/security/security-review.md) before handling sensitive logs.
+
 Version 0.5.0.dev0 adds execution of locally approved declarative parser definitions, opt-in [unknown record retention](#retain-and-inspect-unknown-records), [offline structural analysis](#analyze-an-unknown-group), [candidate field mappings](#review-candidate-field-mappings), [native CSV, TSV and pipe columns](#review-native-columns) and an interactive [Parser Studio](#explore-unknown-groups-in-parser-studio) with in-memory mapping drafts, [declarative parser generation](#generate-and-test-a-parser), [approval](#approve-and-inspect-a-parser-version), [activation and rollback](#activate-switch-and-roll-back-a-parser), and [historical reprocessing](#reprocess-retained-samples).
 
 ## Getting started
@@ -61,7 +63,7 @@ Activate `.venv` and select the UFW parser explicitly.
 python -m logbridge parse datasets/samples/ufw.log --parser ufw
 ```
 
-The CLI reads UTF-8 files one line at a time. It writes a JSON Lines event for each usable record and preserves the original text, including any line ending, in `raw_log`. Validation warnings appear in the event. For unusable records, stderr reports the input path and line number, and processing continues. Exit status `0` means every record was processed, `1` indicates an input or record failure, and `2` indicates invalid command usage.
+The CLI reads UTF-8 files one line at a time. All file parsers enforce 64 KiB per record including the line ending. The CLI drains an oversized line, reports it once and continues. It writes a JSON Lines event for each usable record and preserves the original text, including any line ending, in `raw_log`. Validation warnings appear in the event. For unusable records, stderr reports the input path and line number, and processing continues. Exit status `0` means every record was processed, `1` indicates an input or record failure, and `2` indicates invalid command usage.
 
 The [synthetic datasets](datasets/samples/README.md) include successful, incomplete, and malformed records. Parsing `ufw-malformed.log` demonstrates both stderr errors and an event with recoverable field errors.
 
@@ -163,7 +165,7 @@ logbridge collect --transport udp --parser auto --db events.sqlite3 --retain-unk
 logbridge collect --transport tcp --parser auto --db events.sqlite3 --retain-unknown
 ```
 
-Retained messages still count as rejected. The default policy keeps the 128 most recently observed groups and five newest samples per group. Set `--unknown-max-groups` (1–256) and `--unknown-samples-per-group` (1–16) on each writer to change these limits. The list's `retention` object accounts for evicted groups and samples. File retention enables a 64 KiB line limit including the line ending. Collectors keep their 8 KiB default payload limit.
+Retained messages still count as rejected. The default policy keeps the 128 most recently observed groups and five newest samples per group. Set `--unknown-max-groups` (1–256) and `--unknown-samples-per-group` (1–16) on each writer to change these limits. The list's `retention` object accounts for evicted groups and samples. Collectors keep their 8 KiB default payload limit.
 
 Groups describe structure only. Browser imports, event search and event statistics continue to operate on normalized events. Parser Studio reads retained evidence separately. See [fingerprint rules, storage guarantees and limitations](docs/unknown-records.md) and the [synthetic grouping fixture](datasets/samples/unknown.txt).
 
@@ -387,7 +389,7 @@ The sample parse saves four events and exits `1` for its unrecognized line. Run 
 
 Open [LogBridge](http://127.0.0.1:8000/) in your browser. The dashboard loads its HTML, CSS, and JavaScript from the same server as the API and works offline. In Events, use filters and pagination to narrow results. Open a row to view the raw and normalized record, copy field data, or verify its digest. Filters and pagination are stored in the URL for browser navigation.
 
-The server listens on `127.0.0.1`, accepts `localhost` and `127.0.0.1` Host headers, and supplies no cross-origin access headers. The database path is fixed at startup. Query routes use read-only connections and return HTTP 503 if the configured database is unavailable. The health route reports the running application and version. The loopback server is intended for a trusted local workstation. Access from local processes relies on operating-system access controls.
+The server listens on `127.0.0.1`, accepts `localhost` and `127.0.0.1` Host headers, and supplies no cross-origin access headers. The database path is fixed at startup. Query routes use read-only connections and return HTTP 503 if the configured database is unavailable. The health route reports the running application and version. The loopback server is intended for a trusted local workstation. Local processes can access the API without signing in. Browser mutations require the exact local origin and a server-issued CSRF token. Responses request no caching. Hidden controls in dashboard text and terminal lookup output are escaped for display. The clipboard and redirected event JSON can still include the original data.
 
 ```sh
 curl 'http://127.0.0.1:8000/api/v1/health'

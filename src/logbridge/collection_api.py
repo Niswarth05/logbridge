@@ -19,7 +19,13 @@ from logbridge.collection_queries import (
     list_sources,
     set_source_label,
 )
-from logbridge.import_api import _media_type, _read_body, _validate_mutation
+from logbridge.import_api import (
+    _media_type,
+    _no_query,
+    _read_body,
+    _validate_mutation,
+    unique_keys,
+)
 from logbridge.imports import ImportFailure
 
 _Transport = Literal["udp", "tcp"]
@@ -82,6 +88,7 @@ def collection_routes(database: Path, mutation_token: str) -> APIRouter:
         request: Request, transport: _Transport, observed_ip: _ObservedIP
     ) -> Response:
         _validate_mutation(request, mutation_token, operation="Source label")
+        _no_query(request)
         address = _observed_address(observed_ip)
         if _media_type(request) != "application/json":
             raise ImportFailure(
@@ -89,7 +96,7 @@ def collection_routes(database: Path, mutation_token: str) -> APIRouter:
             )
         body = await _read_body(request, 2048)
         try:
-            value = json.loads(body.decode("utf-8"))
+            value = json.loads(body.decode("utf-8"), object_pairs_hook=unique_keys)
         except (UnicodeError, ValueError, RecursionError):
             value = None
         if not isinstance(value, dict) or value.keys() != {"label"}:

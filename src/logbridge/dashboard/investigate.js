@@ -1,5 +1,5 @@
 import { renderRegistry } from "./registry.js";
-import {api, node, pageHeading, stateNote, unknown} from "./ui.js";
+import {api, node, pageHeading, stateNote, unknown, visibleText} from "./ui.js";
 
 const formats = {
     nginx: {
@@ -198,6 +198,9 @@ function copyActions(label, value, enabled = true) {
     const feedback = node("span", "copy-feedback");
     feedback.setAttribute("role", "status");
     control.disabled = !enabled;
+    if (visibleText(value) !== value) {
+        feedback.textContent = "Hidden controls are escaped on screen. Copy includes the original characters.";
+    }
     control.addEventListener("click", async () => {
         try {
             await navigator.clipboard.writeText(value);

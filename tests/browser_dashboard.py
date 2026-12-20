@@ -39,7 +39,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SAMPLES = ROOT / "datasets" / "samples"
 MARKUP = '<img src="broken" onerror="window.logbridgeMarker=1">'
 ADDRESS = "2001:db8:ffff:ffff:ffff:ffff:ffff:ffff"
-LONG_LOG = f"[UFW BLOCK] SRC={ADDRESS} NOTE={MARKUP} DATA={'x' * 6500}\n"
+LONG_LOG = (
+    f"[UFW BLOCK] SRC={ADDRESS} NOTE={MARKUP} LABEL=demo\u202euser DATA={'x' * 6500}\n"
+)
 
 
 @contextmanager
@@ -278,6 +280,11 @@ def check_browser(driver, origin: str, database: Path, events: list[dict], shots
     inspect(selected)
     raw = element(".inspector-body pre").get_attribute("textContent")
     assert MARKUP in raw and len(raw) > 6500
+    assert "demo\u202euser" in selected["raw_log"]
+    assert r"demo\u202euser" in raw and "\u202e" not in raw
+    assert (
+        driver.execute_script("return localStorage.length + sessionStorage.length") == 0
+    )
     assert not driver.find_elements(By.CSS_SELECTOR, "#inspector img")
     assert driver.execute_script("return window.logbridgeMarker === undefined")
     with closing(sqlite3.connect(database)) as connection, connection:

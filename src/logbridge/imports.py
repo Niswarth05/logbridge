@@ -17,7 +17,12 @@ from uuid import uuid4
 from logbridge.parsers import ParseError
 from logbridge.parsers.registry import record_parser
 from logbridge.registry_runtime import load_snapshot, snapshot
-from logbridge.storage import connect_read_only, initialize_event_table, insert_events
+from logbridge.storage import (
+    connect_read_only,
+    connect_writer,
+    initialize_event_table,
+    insert_events,
+)
 
 _MAX_RECORD_BYTES = 64 * 1024
 _MAX_RECORDS = 10_000
@@ -278,7 +283,7 @@ class ImportService:
     def _commit_batch(
         self, import_id: str, preview: _Preview, allow_duplicate: bool
     ) -> None:
-        with closing(sqlite3.connect(self._database.absolute())) as connection:
+        with closing(connect_writer(self._database)) as connection:
             connection.execute("PRAGMA foreign_keys = ON")
             with connection:
                 connection.execute("BEGIN IMMEDIATE")

@@ -12,7 +12,7 @@ dependencies = []
 
 [project.optional-dependencies]
 dev = ["pytest>=8.4,<10", "ruff>=0.11,<1"]
-api = ["fastapi>=0.115,<1", "pydantic>=2,<3", "uvicorn>=0.34,<1"]
+api = ["anyio>=4.14.2,<5", "fastapi>=0.115,<1", "pydantic>=2,<3", "uvicorn>=0.34,<1"]
 api-test = ["httpx>=0.27,<1"]
 
 [project.scripts]
@@ -22,7 +22,13 @@ logbridge = "logbridge.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-logbridge = ["dashboard.html", "dashboard/*.css", "dashboard/*.js", "swagger_ui/*"]
+logbridge = [
+    "dashboard.html", "dashboard/*.css", "dashboard/*.js",
+    "swagger_ui/index.html", "swagger_ui/init.js", "swagger_ui/favicon-32x32.png",
+    "swagger_ui/swagger-ui-bundle.js", "swagger_ui/swagger-ui.css",
+    "swagger_ui/LICENSE", "swagger_ui/NOTICE", "swagger_ui/VENDOR.md",
+    "swagger_ui/swagger-ui-bundle.js.LICENSE.txt",
+]
 
 [tool.pytest.ini_options]
 minversion = "8.4"

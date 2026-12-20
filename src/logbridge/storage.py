@@ -1,5 +1,6 @@
 """SQLite persistence for serialized LogBridge events."""
 
+import os
 import sqlite3
 from collections.abc import Iterable, Iterator
 from contextlib import closing, contextmanager
@@ -18,10 +19,29 @@ CREATE TABLE IF NOT EXISTS events (
 """
 
 
+def connect_writer(path: Path) -> sqlite3.Connection:
+    """Create private databases without changing the process umask or existing modes.
+
+    SQLite opens the already-created file in read/write mode. It must not
+    recreate it with broader permissions if the path disappears between opens.
+    Operators must control the containing directory.
+    """
+    path = path.absolute()
+    try:
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600)
+    except FileExistsError:
+        pass
+    except OSError as error:
+        raise sqlite3.OperationalError("Cannot create event database.") from error
+    else:
+        os.close(fd)
+    return sqlite3.connect(path.as_uri() + "?mode=rw", uri=True)
+
+
 @contextmanager
 def open_event_database(path: Path) -> Iterator[sqlite3.Connection]:
     """Open a writable event database, adding digest storage when needed."""
-    with closing(sqlite3.connect(path.absolute())) as connection:
+    with closing(connect_writer(path)) as connection:
         connection.execute("PRAGMA foreign_keys=ON")
         with connection:
             # Serialize schema changes across concurrent ingestion processes.

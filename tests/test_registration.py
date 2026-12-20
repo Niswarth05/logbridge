@@ -1,6 +1,7 @@
 """Transactional approvals with real discovery records and isolated databases."""
 
 import json
+import os
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
@@ -165,6 +166,8 @@ def test_archive_round_trip(studio, tmp_path, capsys):
         )
     dest = tmp_path / "definition.json"
     assert main(["registry", "export", *args, "--output", str(dest)]) == 0
+    if os.name == "posix":
+        assert dest.stat().st_mode & 0o777 == 0o600
     assert main(["registry", "export", *args, "--output", str(dest)]) == 1
     assert dest.read_bytes() == payload and main(["parser", "validate", str(dest)]) == 0
     with pytest.raises(UnrecognizedFormat):
@@ -349,9 +352,11 @@ def test_changed_controls_and_replayed_concurrent_request(studio):
     client, db = studio
     path, data, _ = draft(client)
     with closing(sqlite3.connect(db)) as conn, conn:
+        # Change the control evidence consistently to exercise review binding.
+        control = b"Other synthetic control"
         conn.execute(
-            "UPDATE unknown_samples SET raw_record=? WHERE group_id != ?",
-            (b"Other synthetic control", path.split("/")[-2]),
+            "UPDATE unknown_samples SET raw_record=?,sha256=? WHERE group_id != ?",
+            (control, sha256(control).hexdigest(), path.split("/")[-2]),
         )
     assert client.post(path, json=data).json()["error"]["code"] == "invalid_review"
     path, data, _ = draft(client)
@@ -361,3 +366,22 @@ def test_changed_controls_and_replayed_concurrent_request(studio):
         )
     assert sorted(r["replayed"] for r in results) == [False, True, True]
     assert len(client.get(BASE + "/demo/1.0.0").json()["history"]) == 2
+
+
+@pytest.mark.parametrize("relation", ["selected", "control"])
+def test_damaged_evidence_blocks_registration(studio, relation):
+    client, db = studio
+    path, data, _ = draft(client)
+    group_id = path.split("/")[-2]
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute(
+            "UPDATE unknown_samples SET raw_record=? WHERE (group_id = ?) = ?",
+            (b"private synthetic data", group_id, relation == "selected"),
+        )
+    before = db.read_bytes()
+    response = client.post(path, json=data)
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "sample_integrity"
+    assert "private synthetic data" not in response.text
+    assert client.get(BASE).json()["total"] == 0
+    assert db.read_bytes() == before

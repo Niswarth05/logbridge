@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 import signal
 import sqlite3
 import sys
@@ -64,7 +65,21 @@ def _display(value: str | Path) -> str:
     return ascii(str(value))[1:-1]
 
 
-def _storage_error(path: Path, message: str) -> int:
+def _print_stored(payload: str) -> None:
+    """Escape hidden controls on a terminal only. Pipes retain the original JSON."""
+    if sys.stdout.isatty():
+        payload = "".join(
+            ch if ch.isprintable() else json.dumps(ch)[1:-1] for ch in payload
+        )
+    print(payload)
+
+
+def _storage_error(path: Path, message: str | Exception) -> int:
+    if isinstance(message, sqlite3.Error):
+        # Engine errors can include untrusted content from a trigger or schema.
+        message = getattr(message, "sqlite_errorname", "database operation failed")
+    elif isinstance(message, Exception):
+        message = str(message)
     print(
         f"logbridge: {_display(path)}: storage error: {_display(message)}",
         file=sys.stderr,
@@ -95,7 +110,6 @@ def _parse_file(
     parse_record: Callable[[str], Event],
     db_path: Path | None = None,
     *,
-    bounded: bool = False,
     batch_size: int = 1,
     flush_ms: int = DEFAULT_FLUSH_MS,
     retention: RetentionPolicy | None = None,
@@ -128,8 +142,7 @@ def _parse_file(
             if retention is not None:
                 assert database is not None
                 unknowns = UnknownStore(database, retention)
-            source = _bounded_records(records) if bounded or unknowns else records
-            for line_number, record in enumerate(source, start=1):
+            for line_number, record in enumerate(_bounded_records(records), start=1):
                 unrecognized = False
                 try:
                     if record is None:
@@ -156,7 +169,7 @@ def _parse_file(
 
                 publish()
                 print(
-                    f"logbridge: {display_path}:{line_number}: {message}",
+                    f"logbridge: {display_path}:{line_number}: {_display(message)}",
                     file=sys.stderr,
                 )
                 failed = True
@@ -181,7 +194,7 @@ def _parse_file(
             publish()
     except sqlite3.Error as error:
         assert db_path is not None
-        return _storage_error(db_path, str(error))
+        return _storage_error(db_path, error)
     except OSError as error:
         # Only the OS error text is used because it excludes the unescaped filename.
         print(f"logbridge: {display_path}: {error.strerror}", file=sys.stderr)
@@ -193,10 +206,10 @@ def _get_event(event_id: str, db_path: Path) -> int:
     try:
         event_json = load_event(db_path, event_id)
     except (OSError, sqlite3.Error) as error:
-        return _storage_error(db_path, str(error))
+        return _storage_error(db_path, error)
     if event_json is None:
         return _missing_event(event_id, db_path)
-    print(event_json)
+    _print_stored(event_json)
     return 0
 
 
@@ -204,7 +217,7 @@ def _verify_event(event_id: str, db_path: Path) -> int:
     try:
         status = verify_event(db_path, event_id)
     except (OSError, sqlite3.Error) as error:
-        return _storage_error(db_path, f"event {event_id}: {error}")
+        return _storage_error(db_path, error)
     if status is None:
         return _missing_event(event_id, db_path)
 
@@ -226,9 +239,9 @@ def _search(db_path: Path, query: EventQuery, count: bool) -> int:
             print(count_events(db_path, query))
         else:
             for payload in search_events(db_path, query):
-                print(payload)
+                _print_stored(payload)
     except (OSError, sqlite3.Error) as error:
-        return _storage_error(db_path, str(error))
+        return _storage_error(db_path, error)
     return 0
 
 
@@ -254,6 +267,8 @@ def _serve(db_path: Path, port: int) -> int:
         port=port,
         access_log=False,
         proxy_headers=False,
+        limit_concurrency=64,
+        backlog=128,
     )
     return 0
 
@@ -348,7 +363,7 @@ def _parser_action(args: argparse.Namespace, command: argparse.ArgumentParser) -
     except (DefinitionError, OSError) as error:
         command.error(_display(str(error)))
     if args.action == "test":
-        return _parse_file(args.file, DeclarativeParser(definition).parse, bounded=True)
+        return _parse_file(args.file, DeclarativeParser(definition).parse)
     print(
         json.dumps(
             {
@@ -485,12 +500,12 @@ def _unknown_action(args: argparse.Namespace, command: argparse.ArgumentParser) 
                 args.db, args.group_id, limit=args.limit, offset=args.offset
             )
     except (OSError, sqlite3.Error) as error:
-        return _storage_error(args.db, str(error))
+        return _storage_error(args.db, error)
     except UnicodeError:
         return _storage_error(args.db, "invalid text in retained samples")
     except ValueError as error:
         if analyze:
-            return _storage_error(args.db, str(error))
+            return _storage_error(args.db, error)
         command.error(str(error))
     if result is None:
         print(
@@ -546,7 +561,9 @@ def _registry_action(args: argparse.Namespace) -> int:
                 return 1
         else:
             data = export_registered(args.db, args.parser_id, args.version)
-            with args.output.open("xb") as out:
+            with os.fdopen(
+                os.open(args.output, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb"
+            ) as out:
                 out.write(data)
             return 0
     except RegistryError as error:
@@ -887,16 +904,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                 args, parse_command if args.command == "parse" else collect_command
             )
         except (OSError, sqlite3.Error, RegistryError) as error:
-            return _storage_error(args.db, str(error))
+            return _storage_error(args.db, error)
     if args.command == "parse":
-        bounded = (args.parser == "auto" and registry.keys() != _PARSERS.keys()) or (
-            args.parser != "auto" and args.parser not in _PARSERS
-        )
         return _parse_file(
             args.file,
             record_parser(args.parser, registry),
             args.db,
-            bounded=bounded,
             batch_size=args.batch_size,
             flush_ms=args.flush_ms,
             retention=_retention_policy(args, parse_command),

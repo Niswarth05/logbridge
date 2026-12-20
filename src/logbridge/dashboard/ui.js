@@ -1,7 +1,14 @@
+// Preserve evidence in memory. Make hidden direction changes and terminal
+// controls visible in text nodes, including raw samples and event previews.
+export function visibleText(value) {
+  return String(value).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu,
+    ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
+}
+
 export function node(tag, className = "", text) {
   const element = document.createElement(tag);
   if (className) element.className = className;
-  if (text !== undefined) element.textContent = String(text);
+  if (text !== undefined) element.textContent = visibleText(text);
   return element;
 }
 

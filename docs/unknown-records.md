@@ -17,7 +17,7 @@ The registry checks built-ins, active versions from the selected SQLite database
 
 The SSH guard checks the supported program tag and the start of an accepted or failed password or public-key attempt. The Nginx guard checks the combined access prefix through a local timestamp and opening request quote. These conservative checks run after all detectors miss. They can exclude a different access format with the same prefix. A record too damaged to recognize can still resemble an unfamiliar format. Unsupported service notices may also qualify. Detection conditions on a custom definition must match as written.
 
-File retention reads at most 65,536 bytes per record including LF or CRLF. It drains a longer line in bounded pieces, reports one error and continues at the next line. Collectors apply the existing frame and payload limits first, 8 KiB by default. Discovery accepts tabs and one optional LF or CRLF terminator. Other C0 controls, DEL, C1 controls and Unicode line and paragraph separators are excluded.
+All CLI file parsers accept up to 65,536 bytes per record including LF or CRLF. The reader drains a longer line in bounded pieces, reports one error and continues at the next line. Collectors apply the existing frame and payload limits first, 8 KiB by default. Discovery accepts tabs and one optional LF or CRLF terminator. Other C0 controls, DEL, C1 controls and Unicode line and paragraph separators are excluded.
 
 File parsing still reports line-numbered errors on stderr and exits 1 for rejected lines. Stdout contains only normalized events. Collectors count unknowns as rejected even when retained. Drops, invalid frames and invalid encodings keep their existing handling. An unknown-store write failure rolls back the observation and stops the writer with a storage error. Earlier commits survive. Collector session statistics are still checkpointed separately.
 
@@ -36,6 +36,8 @@ For example, `peer=192.0.2.10 bytes=34` and `peer=2001:db8::2 bytes=71` have the
 This is a structural heuristic. Unrelated formats with identical layouts can merge. Optional fields, different value classes or unquoted text with different word counts can split one format across groups. Quoted contents are opaque and punctuation outside the separator set may be treated as text. Only fixed, built-in token patterns are used. Work and temporary storage are bounded by the record size. Grouping assigns no field roles, creates no parser definitions and performs no automatic reprocessing.
 
 ## Storage and eviction
+
+Inspection, comparison, parser review and representative selection verify the SHA-256 of the full stored record before using its contents. A mismatch blocks use of that evidence. Studio returns HTTP 409 with `sample_integrity`. During representative eviction the observation and any pending deletions roll back together. Investigate the discrepancy using a [protected backup](../SECURITY.md#back-up-and-restore). Listing cached summaries or evicting by age does not verify every digest.
 
 The optional writer adds three tables to the chosen SQLite file. Event payloads, event digests, transport rows and browser import tables remain independent.
 

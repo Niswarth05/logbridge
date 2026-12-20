@@ -16,6 +16,7 @@ from logbridge.tabular import PositionSchema
 from logbridge.unknown_analysis import analyze_page, native_layouts
 from logbridge.unknown_storage import (
     MAX_SAMPLES_PER_GROUP,
+    checked_sample,
     has_unknown_groups,
     inspect_unknown,
     list_group_page,
@@ -250,12 +251,12 @@ def unrelated_controls(db: sqlite3.Connection, group_id: str) -> list[str]:
     unrelated = []
     for row in ids:
         sample = db.execute(
-            """SELECT raw_record FROM unknown_samples WHERE group_id=?
+            """SELECT raw_record,sha256 FROM unknown_samples WHERE group_id=?
                      ORDER BY received_at DESC,sample_id LIMIT 1""",
             (row[0],),
         ).fetchone()
         if sample:
-            unrelated.append(sample[0].decode("utf-8"))
+            unrelated.append(checked_sample(*sample))
     return unrelated
 
 
@@ -278,18 +279,18 @@ def _compare(db: sqlite3.Connection, page: dict) -> dict:
     group_id = page["group"]["group_id"]
     local = [(group_id, row["raw_record"]) for row in page["samples"]]
     rows = db.execute(
-        "SELECT group_id,raw_record FROM unknown_samples WHERE group_id != ? LIMIT 4097",
+        "SELECT group_id,raw_record,sha256 FROM unknown_samples WHERE group_id != ? LIMIT 4097",
         (group_id,),
     )
     samples = local.copy()
     remaining = 4 * 1024**2
     truncated = False
-    for key, raw in rows:
+    for key, raw, digest in rows:
         remaining -= len(raw)
         if remaining < 0 or len(samples) >= 4096:
             truncated = True
             break
-        samples.append((key, raw.decode()))
+        samples.append((key, checked_sample(raw, digest)))
     try:
         report = summarize(local if truncated else samples, group_id)
     except ComparisonLimit:

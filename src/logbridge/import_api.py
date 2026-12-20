@@ -64,6 +64,11 @@ def _validate_mutation(
         )
 
 
+def _no_query(request: Request) -> None:
+    if request.query_params:
+        raise ImportFailure(422, "invalid_parameters", "Unexpected query parameters.")
+
+
 def _filename(request: Request) -> str:
     value = _single_header(request, "x-logbridge-filename")
     if (
@@ -120,6 +125,8 @@ async def _read_body(request: Request, limit: int) -> bytes:
         raise ImportFailure(
             400, "incomplete_upload", "The upload was interrupted."
         ) from error
+    if lengths and int(lengths[0]) != len(body):
+        raise ImportFailure(400, "invalid_length", "Invalid request body length.")
     return bytes(body)
 
 
@@ -146,6 +153,10 @@ def import_routes(service: ImportService, upload_limit: int, token: str) -> APIR
     )
     async def preview(request: Request, parser: str = "auto") -> JSONResponse:
         _validate_mutation(request, token)
+        if request.query_params.keys() - {"parser"}:
+            raise ImportFailure(
+                422, "invalid_parameters", "Unexpected query parameters."
+            )
         if _media_type(request) not in {"text/plain", "application/octet-stream"}:
             raise ImportFailure(
                 415, "unsupported_media_type", "Upload a UTF-8 text log file."
@@ -159,13 +170,14 @@ def import_routes(service: ImportService, upload_limit: int, token: str) -> APIR
     @router.post("/{import_id}/commit")
     async def commit(request: Request, import_id: _IMPORT_ID) -> JSONResponse:
         _validate_mutation(request, token)
+        _no_query(request)
         if _media_type(request) != "application/json":
             raise ImportFailure(
                 415, "unsupported_media_type", "Commit requires a JSON request body."
             )
         body = await _read_body(request, 1024)
         try:
-            options = json.loads(body.decode("utf-8"))
+            options = json.loads(body.decode("utf-8"), object_pairs_hook=unique_keys)
         except (UnicodeError, ValueError, RecursionError):
             options = None
         if (
@@ -186,6 +198,8 @@ def import_routes(service: ImportService, upload_limit: int, token: str) -> APIR
     @router.delete("/{import_id}", status_code=204, response_class=Response)
     async def cancel(request: Request, import_id: _IMPORT_ID) -> Response:
         _validate_mutation(request, token)
+        _no_query(request)
+        await _read_body(request, 0)
         await run_in_threadpool(service.cancel, import_id)
         return Response(status_code=204, headers=_NO_STORE)
 

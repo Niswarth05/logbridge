@@ -11,7 +11,12 @@ from typing import Literal, TypeVar
 
 from logbridge.collection_monitor import initialize_monitor_tables
 from logbridge.event import Event
-from logbridge.storage import connect_read_only, initialize_event_table, insert_events
+from logbridge.storage import (
+    connect_read_only,
+    connect_writer,
+    initialize_event_table,
+    insert_events,
+)
 
 _Transport = Literal["udp", "tcp"]
 _TABLE_NAMES = {"udp": "udp_event_provenance", "tcp": "tcp_event_provenance"}
@@ -55,7 +60,7 @@ _Provenance = TypeVar("_Provenance", bound=_ReceivedMessage)
 
 @contextmanager
 def _open_database(path: Path, transport: _Transport) -> Iterator[sqlite3.Connection]:
-    with closing(sqlite3.connect(path.absolute())) as connection:
+    with closing(connect_writer(path)) as connection:
         connection.execute("PRAGMA foreign_keys = ON")
         with connection:
             connection.execute("BEGIN IMMEDIATE")

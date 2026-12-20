@@ -163,7 +163,7 @@ class UnknownStore:
         from logbridge.structural_groups import describe, representatives
 
         rows = self._db.execute(
-            """SELECT sample_id,raw_record FROM unknown_samples WHERE group_id=?
+            """SELECT sample_id,raw_record,sha256 FROM unknown_samples WHERE group_id=?
              ORDER BY received_at DESC, sha256, rowid DESC LIMIT ?""",
             (group_id, MAX_SAMPLES_PER_GROUP + 1),
         ).fetchall()
@@ -172,17 +172,18 @@ class UnknownStore:
         # Cache value-free shapes across interleaved windows. The digest excludes one
         # record terminator for comparison. The stored digest still covers every byte.
         profiles = []
-        for _, raw in rows:
+        for _, raw, digest in rows:
+            text = checked_sample(raw, digest)
             body = (
-                raw.removesuffix(b"\r\n")
-                if raw.endswith(b"\r\n")
-                else raw.removesuffix(b"\n")
+                text.removesuffix("\r\n")
+                if text.endswith("\r\n")
+                else text.removesuffix("\n")
             )
-            key = sha256(body).digest()
+            key = sha256(body.encode("utf-8")).digest()
             cache_key = (group_id, key)
             shape = self._profiles.get(cache_key)
             if shape is None:
-                shape = describe(body.decode(), group_id.removeprefix("v1-"))
+                shape = describe(body, group_id.removeprefix("v1-"))
                 self._profiles[cache_key] = shape
                 if len(self._profiles) > 256:
                     self._profiles.popitem(last=False)
@@ -288,6 +289,24 @@ def has_unknown_groups(db: sqlite3.Connection) -> bool:
     )
 
 
+class SampleIntegrityError(sqlite3.DatabaseError):
+    """Retained bytes cannot be used as evidence."""
+
+
+def checked_sample(raw: bytes, digest: str) -> str:
+    """Check exact retained bytes before using them for display or decisions."""
+    if (
+        not isinstance(raw, bytes)
+        or not 1 <= len(raw) <= MAX_RECORD_BYTES
+        or sha256(raw).hexdigest() != digest
+    ):
+        raise SampleIntegrityError("Retained sample integrity check failed.")
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise SampleIntegrityError("Invalid retained sample encoding.") from error
+
+
 def load_group_page(
     db: sqlite3.Connection, group_id: str, limit: int, offset: int
 ) -> dict | None:
@@ -304,7 +323,7 @@ def load_group_page(
     samples = []
     for row in rows:
         sample = dict(row)
-        sample["raw_record"] = sample["raw_record"].decode("utf-8")
+        sample["raw_record"] = checked_sample(sample["raw_record"], sample["sha256"])
         samples.append(sample)
     return {
         "group": dict(group),

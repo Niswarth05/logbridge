@@ -19,6 +19,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException
+from starlette.types import Scope
 
 from logbridge.collection_api import collection_routes
 from logbridge.collection_queries import event_transport_details
@@ -38,15 +39,60 @@ from logbridge.search import EventQuery, search_page
 from logbridge.statistics import event_statistics
 from logbridge.storage import load_event, verify_event
 from logbridge.unknown_api import unknown_routes
+from logbridge.unknown_storage import SampleIntegrityError
 
 _LOCAL_HOST = re.compile(r"(?:localhost|127\.0\.0\.1)(?::[0-9]{1,5})?", re.I | re.ASCII)
 _EVENT_ID = Annotated[str, PathParameter(min_length=1, max_length=128)]
 _PACKAGE = Path(__file__).parent
 _DASHBOARD_POLICY = (
     "default-src 'self'; object-src 'none'; base-uri 'none'; "
-    "frame-ancestors 'none'; form-action 'self'"
+    "frame-ancestors 'none'; form-action 'self'; connect-src 'self'; "
+    "script-src 'self'; style-src 'self'; frame-src 'none'"
 )
 _DOCS_POLICY = _DASHBOARD_POLICY + "; img-src 'self' data:"
+
+
+_COMMON_HEADERS = {
+    "Cache-Control": "no-store",
+    "Cross-Origin-Resource-Policy": "same-origin",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+}
+_DASHBOARD_FILES = frozenset(
+    """
+    activation.js app.js columns.js events.js imports.css imports.js investigate.js
+    mapping-editor.js parser-draft.js registry.js reprocessing.js sources.css
+    sources.js studio-ui.js studio.css studio.js styles.css ui.js
+""".split()
+)
+_DOCS_FILES = frozenset(
+    """
+    swagger-ui-bundle.js init.js swagger-ui.css favicon-32x32.png
+    LICENSE NOTICE swagger-ui-bundle.js.LICENSE.txt VENDOR.md
+""".split()
+)
+
+
+class _Assets(StaticFiles):
+    """Only publish named distribution files, never arbitrary directory contents."""
+
+    def __init__(self, directory: Path, public: frozenset[str]):
+        super().__init__(directory=directory)
+        self.public = public
+
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        if path not in self.public or (Path(self.directory) / path).is_symlink():
+            raise HTTPException(status_code=404)
+        return await super().get_response(path, scope)
+
+
+def _local_host(hosts: list[str]) -> bool:
+    if len(hosts) != 1 or not _LOCAL_HOST.fullmatch(hosts[0]):
+        return False
+    port = hosts[0].partition(":")[2]
+    return not port or 1 <= int(port) <= 65535
 
 
 class _SearchParameters(BaseModel):
@@ -150,12 +196,12 @@ def create_app(
     )
     app.mount(
         "/dashboard/static",
-        StaticFiles(directory=_PACKAGE / "dashboard"),
+        _Assets(_PACKAGE / "dashboard", _DASHBOARD_FILES),
         name="dashboard",
     )
     app.mount(
         "/docs/static",
-        StaticFiles(directory=_PACKAGE / "swagger_ui"),
+        _Assets(_PACKAGE / "swagger_ui", _DOCS_FILES),
         name="swagger_ui",
     )
 
@@ -164,20 +210,23 @@ def create_app(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
         hosts = request.headers.getlist("host")
-        protected_request = request.scope["path"].startswith(
-            ("/api/v1/registry", "/api/v1/reprocessing")
-        )
-        if len(hosts) != 1 or not _LOCAL_HOST.fullmatch(hosts[0]):
+        path = request.scope["path"]
+        sensitive = path.startswith("/api/") and path != "/api/v1/health"
+        if not _local_host(hosts):
             response = _error(400, "invalid_host", "Only local hosts are allowed.")
-        elif protected_request and (
+        elif sensitive and (
             request.headers.getlist("origin")
             not in ([], [f"{request.url.scheme}://{hosts[0]}"])
             or request.headers.getlist("sec-fetch-site")
             not in ([], ["same-origin"], ["none"])
         ):
-            response = _error(
-                403, "invalid_origin", "Inspection requires the same origin."
-            )
+            response = _error(403, "invalid_origin", "Use the same local origin.")
+        elif len(request.scope["query_string"]) > 8192:
+            response = _error(414, "query_too_long", "Shorten the request query.")
+        elif sensitive and len(request.query_params.multi_items()) != len(
+            request.query_params
+        ):
+            response = _error(422, "invalid_parameters", "Repeated query parameter.")
         else:
             # Keep server exception logs free of traceback details and request data.
             try:
@@ -186,12 +235,10 @@ def create_app(
                 response = _error(
                     500, "internal_error", "Unable to complete the request."
                 )
-        if protected_request or request.scope["path"].startswith(
-            ("/api/v1/unknown/", "/api/v1/events")
-        ):
-            response.headers["Cache-Control"] = "no-store"
-            response.headers["X-Content-Type-Options"] = "nosniff"
-            response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
+        response.headers.update(_COMMON_HEADERS)
+        response.headers["Content-Security-Policy"] = (
+            _DOCS_POLICY if path == "/docs" else _DASHBOARD_POLICY
+        )
         return response
 
     @app.exception_handler(RequestValidationError)
@@ -215,6 +262,16 @@ def create_app(
             error.status_code, "http_error", "Request rejected.", headers=error.headers
         )
 
+    @app.exception_handler(SampleIntegrityError)
+    async def sample_error(
+        _request: Request, _error_detail: SampleIntegrityError
+    ) -> JSONResponse:
+        return _error(
+            409,
+            "sample_integrity",
+            "Retained sample integrity check failed. Check the database backup.",
+        )
+
     @app.exception_handler(sqlite3.Error)
     @app.exception_handler(OSError)
     async def database_error(
@@ -228,23 +285,11 @@ def create_app(
 
     @app.get("/", include_in_schema=False)
     def dashboard() -> FileResponse:
-        return FileResponse(
-            _PACKAGE / "dashboard.html",
-            headers={
-                "Content-Security-Policy": _DASHBOARD_POLICY,
-                "X-Content-Type-Options": "nosniff",
-            },
-        )
+        return FileResponse(_PACKAGE / "dashboard.html")
 
     @app.get("/docs", include_in_schema=False)
     def documentation() -> FileResponse:
-        return FileResponse(
-            _PACKAGE / "swagger_ui" / "index.html",
-            headers={
-                "Content-Security-Policy": _DOCS_POLICY,
-                "X-Content-Type-Options": "nosniff",
-            },
-        )
+        return FileResponse(_PACKAGE / "swagger_ui" / "index.html")
 
     @app.get("/redoc", include_in_schema=False)
     def legacy_documentation() -> RedirectResponse:

@@ -97,7 +97,8 @@ def test_parse_does_not_emit_event_when_write_fails(tmp_path: Path) -> None:
     assert parsed.returncode == 1
     assert f"logbridge: {MIXED}:2: unrecognized format" in parsed.stderr
     assert "storage error" in parsed.stderr
-    assert "synthetic write failure" in parsed.stderr
+    assert "synthetic write failure" not in parsed.stderr
+    assert "SQLITE_CONSTRAINT_TRIGGER" in parsed.stderr
     event = json.loads(parsed.stdout)
     first_line = MIXED.read_text(encoding="utf-8").splitlines(keepends=True)[0]
     assert event["raw_log"] == first_line
