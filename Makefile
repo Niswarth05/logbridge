@@ -20,6 +20,7 @@ help:
 		'make install  Install LogBridge and its development tools' \
 		'make test     Run the test suite' \
 		'make benchmark-real  Evaluate verified local sources (REAL_DATA=..., REAL_REPORT=...)' \
+		'make benchmark-performance[-quick]  Run isolated workloads (PERF_ARGS=...)' \
 		'make lint     Check lint and formatting with Ruff' \
 		'make run      Run the LogBridge CLI' \
 		'make serve    Start the local API (DB=events.sqlite3 PORT=8000)' \
@@ -52,3 +53,7 @@ collect: venv
 
 benchmark-real:
 	"$(VENV_PYTHON)" -m benchmarks.real --data "$(REAL_DATA)" --output "$(REAL_REPORT)"
+
+.PHONY: benchmark-performance benchmark-performance-quick
+benchmark-performance benchmark-performance-quick: venv
+	"$(VENV_PYTHON)" -m benchmarks.performance $(if $(filter %-quick,$@),--quick) $(PERF_ARGS)

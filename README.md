@@ -40,6 +40,19 @@ make benchmark-real REAL_REPORT=dist/stage7a1-baseline.json
 
 Set `REAL_DATA` and `REAL_REPORT` to use other local paths. Normal unit tests require no external data. The [Stage 7A.1 comparison](docs/evaluation/native-columns.md) reports the original unassisted results alongside native parsing with confirmed headers. It separates prior regression rows from additional UCI observations. The [Stage 7A.2 comparison](docs/evaluation/structural-groups.md) measures grouping, diversity, evictions and cost under identical storage limits. The [Stage 7A.3 evaluation](docs/evaluation/semantic-mapping.md) separates automatic, header-assisted and manual field assignments.
 
+## Measure local performance
+
+Run the Linux benchmark harness from the checkout with the editable installation. The query comparison needs the optional API test dependencies. The live section sends synthetic traffic only to IPv4 loopback. Each invocation creates a new report directory under ignored `dist/` and uses disposable databases on that filesystem.
+
+```sh
+.venv/bin/python -m pip install -e '.[dev,api,api-test]'
+make benchmark-performance-quick
+make benchmark-performance
+make benchmark-performance PERF_ARGS='--sections parse registry --counts 1000 10000 --seed 73 --repetitions 3'
+```
+
+The full run also profiles the verified Stage 7A development corpus if it is available locally. It never downloads data. See the [Stage 7B.1 baseline](docs/evaluation/performance.md) for limits, measured results, skipped cases and comparison instructions. Performance runs are separate from `make test`, which checks the harness with small fixtures and no speed thresholds.
+
 ## Parse a UFW log file
 
 Activate `.venv` and select the UFW parser explicitly.
