@@ -1,6 +1,6 @@
 # Unknown records and structural groups
 
-LogBridge 0.5.0.dev0 can keep a bounded collection of examples for investigating unfamiliar log formats. Enable it independently on each file or Syslog writer with `--retain-unknown`, automatic parser selection and a SQLite database. See the [firewall walkthrough](../README.md#retain-and-inspect-unknown-records).
+LogBridge 0.5.0.dev0 can keep a bounded collection of examples for investigating unfamiliar log formats. Enable it independently on each file or Syslog writer with `--retain-unknown`, automatic parser selection and a SQLite database. See the [firewall walkthrough](studio.md#retain-and-inspect-unknown-records).
 
 ## Eligibility and diagnostics
 
@@ -103,7 +103,7 @@ The analyzer uses the v1 tokenizer and compares the ordered keys, position count
 
 The last three results return `layout: null` with warnings. An input beyond the 64-position analysis limit contributes no partial field or separator observations and prevents inference. A report, including an inconclusive one, exits 0. Missing groups or databases and unsupported fingerprint versions exit 1. Invalid usage exits 2.
 
-Support describes only the retained examples. It cannot prove a format rule or establish that the records came from independent devices. This command does not verify digests, assign semantic fields, generate definitions, activate parsers or change group membership. [Try the synthetic example](../README.md#analyze-an-unknown-group)
+Support describes only the retained examples. It cannot prove a format rule or establish that the records came from independent devices. This command does not verify digests, assign semantic fields, generate definitions, activate parsers or change group membership. [Try the synthetic example](studio.md#analyze-an-unknown-group)
 
 ## Optional validation evidence
 
@@ -119,7 +119,7 @@ The extension is computed in memory within the existing sample and field limits.
 
 ## Parser Studio and the discovery API
 
-[Open the synthetic walkthrough](../README.md#explore-unknown-groups-in-parser-studio). The dashboard requests the server-selected database over loopback. The discovery GET routes use read-only SQLite snapshots, parameterized queries and responses marked `Cache-Control: no-store`. They inherit the application's local Host policy. The server exposes no cross-origin permissions. Use this service only on a trusted workstation. A local process with API access can request samples directly.
+[Open the synthetic walkthrough](studio.md#explore-unknown-groups-in-parser-studio). The dashboard requests the server-selected database over loopback. The discovery GET routes use read-only SQLite snapshots, parameterized queries and responses marked `Cache-Control: no-store`. They inherit the application's local Host policy. The server exposes no cross-origin permissions. Use this service only on a trusted workstation. A local process with API access can request samples directly.
 
 | Path under `/api/v1/unknown/groups` | Result |
 | --- | --- |
@@ -165,4 +165,4 @@ Use `unknown analyze GROUP_ID --variants` or open **Structure** in Parser Studio
 - For every family, count each retained body once. `present` includes empty values, `missing` counts absent keys or trailing positions, and `presence_ratio` is present divided by distinct bodies in that family. `always_present` describes observations only. A shared pair in reverse order flags unstable order. The report includes observed types, support, conflicting fields and per-variant key order or column types. Field names remain potentially sensitive.
 - Bound the comparison to 4,096 retained rows, at most 4 MiB of other groups' bytes, and 256 different profiles. If any limit is exceeded, return only the selected group with `local_only=true`. A partial neighborhood could hide conflicts. The selected group's revision protects the same evidence used for drafts. Related groups are read afresh and excluded from that revision. Any effect on a generated definition changes its digest and requires another review. Refresh to compare again.
 
-Named families include [optional mapping evidence](candidate-mapping.md#optional-evidence) with distinct support and separate compatible, empty and missing counts. Optional fields are excluded from bulk acceptance. Draft generation repeats the bounded comparison to guard against turning a selected optional key into a requirement. The secondary comparison never changes the original single-group layout verdict. See the [synthetic walkthrough](../README.md#compare-structural-variants) and [comparative results](evaluation/structural-groups.md).
+Named families include [optional mapping evidence](candidate-mapping.md#optional-evidence) with distinct support and separate compatible, empty and missing counts. Optional fields are excluded from bulk acceptance. Draft generation repeats the bounded comparison to guard against turning a selected optional key into a requirement. The secondary comparison never changes the original single-group layout verdict. See the [synthetic walkthrough](studio.md#compare-structural-variants) and [comparative results](evaluation/structural-groups.md).

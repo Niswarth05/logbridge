@@ -1,0 +1,24 @@
+include CHANGELOG.md CONTRIBUTING.md SECURITY.md Makefile requirements.txt
+recursive-include docs *.md *.webp
+recursive-include benchmarks *.py sources.json
+recursive-include scripts *.py
+recursive-include tests *.py
+include datasets/samples/README.md
+include datasets/samples/ufw.log datasets/samples/ufw-malformed.log
+include datasets/samples/nginx.log datasets/samples/ssh.log datasets/samples/mixed.log
+include datasets/samples/advanced-discovery.txt
+include datasets/samples/advanced-mapping.json
+include datasets/samples/candidate-mapping.json
+include datasets/samples/declarative/auth.txt
+include datasets/samples/declarative/definitions/lab-auth.json
+include datasets/samples/declarative/definitions/lab-firewall.json
+include datasets/samples/declarative/definitions/lab-gateway.json
+include datasets/samples/declarative/expected.json
+include datasets/samples/declarative/firewall.txt
+include datasets/samples/declarative/gateway.txt
+include datasets/samples/native-columns.csv
+include datasets/samples/native-columns.tsv
+include datasets/samples/semantic-mapping.json
+include datasets/samples/structural-variants.txt
+include datasets/samples/unknown.txt
+global-exclude *.sqlite *.sqlite3 *.db *-journal *-wal *-shm *.py[cod]

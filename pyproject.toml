@@ -9,6 +9,14 @@ description = "An offline-first, vendor-agnostic security log pre-processing fra
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = []
+keywords = ["security", "log-normalization", "syslog", "forensics"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: System :: Logging",
+    "Topic :: Security",
+]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.4,<10", "ruff>=0.11,<1"]
@@ -18,8 +26,12 @@ api-test = ["httpx>=0.27,<1"]
 [project.scripts]
 logbridge = "logbridge.cli:main"
 
+[tool.setuptools]
+include-package-data = false
+
 [tool.setuptools.packages.find]
 where = ["src"]
+include = ["logbridge", "logbridge.*"]
 
 [tool.setuptools.package-data]
 logbridge = [

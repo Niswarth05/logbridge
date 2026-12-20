@@ -879,7 +879,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--count", action="store_true", help="count all matching events"
     )
 
-    serve_command = subcommands.add_parser("serve", help="run the local read-only API")
+    serve_command = subcommands.add_parser(
+        "serve", help="run the local dashboard and API"
+    )
     serve_command.add_argument(
         "--db", type=Path, required=True, help="SQLite event database"
     )

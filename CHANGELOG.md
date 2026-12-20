@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.0 (unreleased)
+
+The development version remains `0.5.0.dev0`. See [draft release notes and upgrade steps](docs/release-notes.md).
+
+- Added bounded JSON parsers. Schema v1 supports delimited and key-value records. Schema v2 supports reviewed CSV, TSV and pipe columns, including explicit-only selection. Added CLI validation, testing, listing and `--parser-dir`.
+- Added opt-in `--retain-unknown` for automatic CLI and collector ingestion. Store eligible unmatched records with provenance and SHA-256 separately from events. Compare structural variants, choose a retention policy and inspect mapping suggestions supported by distinct samples.
+- Added Parser Studio for discovery, header-assisted and manual mapping, server validation, draft generation, testing and review. Added immutable registered versions, separate activation, rollback, process refresh and linked historical reprocessing.
+- Added indexed event search and bounded transactional batches. Collectors default to 25 events or 10 ms. Files default to individual durable writes. The first event writer backfills search fields without changing earlier payloads or recorded digests. [Measurements and trade-offs](docs/evaluation/performance-optimization.md)
+- Hardened local HTTP, browser responses, request limits, file permissions, diagnostics and retained-sample digest checks. All CLI file parsers now enforce 64 KiB including line endings. The API extra requires AnyIO 4.14.2 or later within major version 4.
+- Added reproducible evaluation reports, a synthetic `make demo`, package smoke checks, deployment guidance and a local release-readiness report. Historical logs and real evaluation datasets remain outside the packages.
+
 ## 0.4.0
 
 - Added loopback-first UDP and TCP Syslog collection with automatic or explicit parser selection. TCP supports LF, CRLF, and octet-counted framing, bounded concurrent connections, idle timeouts, and backpressure. Both collectors bound message sizes and queues and drain complete queued records during graceful shutdown.

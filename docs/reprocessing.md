@@ -10,7 +10,7 @@ Reprocessing is an explicit operation on **one retained group and one active reg
 4. Choose **Review and save**. A separate acknowledgement is required for any successful sample previously saved under another definition. Confirm to append the previewed events. Closing the dialog before confirmation leaves the database unchanged. A preview with no successes has nothing to commit.
 5. Open **View batch events** or use **Parser Studio → Reprocessing history**. Follow an event to see the original observation, parser metadata and reprocessing time. The prior-event links on the batch allow comparison after a version switch.
 
-The [CLI walkthrough](../README.md#reprocess-retained-samples) follows the same flow. Each CLI invocation owns its own preview memory. The interactive `confirm` command displays a fresh preview on stderr and waits for `yes`, then `repeat` when needed. A prior standalone `preview` is advisory. Use `--parser-version` to pin an active version and repeat `--sample-id` for a subset. Only use `--show-events` where printing sensitive content is appropriate.
+The [CLI walkthrough](studio.md#reprocess-retained-samples) follows the same flow. Each CLI invocation owns its own preview memory. The interactive `confirm` command displays a fresh preview on stderr and waits for `yes`, then `repeat` when needed. A prior standalone `preview` is advisory. Use `--parser-version` to pin an active version and repeat `--sample-id` for a subset. Only use `--show-events` where printing sensitive content is appropriate.
 
 ## Local API
 

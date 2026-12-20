@@ -4,7 +4,7 @@
 
 ## Try it
 
-Use the [four-group walkthrough](../README.md#review-candidate-field-mappings) or select a group from an existing discovery database.
+Use the [four-group walkthrough](studio.md#review-candidate-field-mappings) or select a group from an existing discovery database.
 
 ```sh
 logbridge unknown list --db events.sqlite3
@@ -127,7 +127,7 @@ The time indicator comes from `normalized_timestamp_eligible`. The support denom
 
 ## Validating a draft
 
-[Open the synthetic walkthrough](../README.md#edit-and-validate-field-mappings). Editing requires an inferred layout with at least two distinct, aligned record bodies. The editor supports the nine targets in the table above. Suggestions can be accepted, overridden or explicitly rejected. An unresolved position starts blank and requires an individual choice. A rejected field stays unmapped during bulk acceptance until reset or reassigned.
+[Open the synthetic walkthrough](studio.md#edit-and-validate-field-mappings). Editing requires an inferred layout with at least two distinct, aligned record bodies. The editor supports the nine targets in the table above. Suggestions can be accepted, overridden or explicitly rejected. An unresolved position starts blank and requires an individual choice. A rejected field stays unmapped during bulk acceptance until reset or reassigned.
 
 The server runs the analyzer with mapping evidence on one fresh retained snapshot. It recalculates suggestions and checks the chosen targets using the same value validators. A manual decision can provide the role of a generic key or unlabeled position. For example, a reviewed `peer` column may map to `source_ip` when all distinct observations are IP addresses. A valid result establishes compatibility with the retained observations only. It cannot prove the direction, business meaning or behavior on future records.
 

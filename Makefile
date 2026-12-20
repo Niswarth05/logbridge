@@ -12,7 +12,7 @@ REAL_REPORT ?= dist/stage7a.json
 
 .DEFAULT_GOAL := help
 .DELETE_ON_ERROR:
-.PHONY: help venv install test lint run serve collect benchmark-real
+.PHONY: help venv install test lint run serve collect demo benchmark-real
 
 help:
 	@printf '%s\n' \
@@ -23,6 +23,7 @@ help:
 		'make benchmark-performance[-quick]  Run isolated workloads (PERF_ARGS=...)' \
 		'make lint     Check lint and formatting with Ruff' \
 		'make run      Run the LogBridge CLI' \
+		'make demo     Start a fresh synthetic dashboard (requires the api extra)' \
 		'make serve    Start the local API (DB=events.sqlite3 PORT=8000)' \
 		'make collect  Receive Syslog (SYSLOG_TRANSPORT=udp or tcp, SYSLOG_PORT=1514)'
 
@@ -43,6 +44,9 @@ lint: venv
 
 run: venv
 	"$(VENV_PYTHON)" -m logbridge $(ARGS)
+
+demo: venv
+	"$(VENV_PYTHON)" scripts/demo.py --port "$(PORT)"
 
 serve: venv
 	"$(VENV_PYTHON)" -m logbridge serve --db "$(DB)" --port "$(PORT)"

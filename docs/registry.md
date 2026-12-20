@@ -1,6 +1,6 @@
 # Parser registry and activation
 
-[Generate and test a draft](parser-generation.md) in Parser Studio. **Review and register** appears only after a passing test. Review the displayed rules, field conversions, limitations and test evidence, acknowledge any warnings and explicitly confirm approval. **Approve and register** saves a version in the database selected when the server started. See the [firewall walkthrough and CLI commands](../README.md#approve-and-inspect-a-parser-version).
+[Generate and test a draft](parser-generation.md) in Parser Studio. **Review and register** appears only after a passing test. Review the displayed rules, field conversions, limitations and test evidence, acknowledge any warnings and explicitly confirm approval. **Approve and register** saves a version in the database selected when the server started. See the [firewall walkthrough and CLI commands](studio.md#approve-and-inspect-a-parser-version).
 
 ## States and evidence
 

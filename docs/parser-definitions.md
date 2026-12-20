@@ -65,7 +65,7 @@ A missing, empty, repeated, or invalid required source value rejects the record.
 - An explicitly selected v1 parser still requires its literal detection conditions to match. Automatic detection rejects a record if multiple enabled parsers match and names those parsers in the diagnostic.
 - The browser Import page offers built-ins and active registered versions. The Parsers page separates built-ins from approved versions and shows their activation state. Custom records already stored by the CLI are visible through ordinary searches and the event inspector.
 
-The repository includes complete definitions, synthetic inputs, and expected normalized fields. [Synthetic examples](../datasets/samples/declarative) · [CLI examples](../README.md#use-custom-parser-definitions)
+The repository includes complete definitions, synthetic inputs, and expected normalized fields. [Synthetic examples](../datasets/samples/declarative) · [CLI examples](cli.md#use-custom-parser-definitions)
 
 ## Discovery and approved definitions
 

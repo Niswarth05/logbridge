@@ -1,6 +1,6 @@
 # Generate and test a parser in Studio
 
-Start with the [synthetic discovery walkthrough](../README.md#explore-unknown-groups-in-parser-studio). Open a group, choose **Suggested mappings → Edit mappings**, and review each assignment. After successful validation, choose **Generate parser**. This opens a local configuration form. No parser is active at this point.
+Start with the [synthetic discovery walkthrough](studio.md#explore-unknown-groups-in-parser-studio). Open a group, choose **Suggested mappings → Edit mappings**, and review each assignment. After successful validation, choose **Generate parser**. This opens a local configuration form. No parser is active at this point.
 
 ## What each step proves
 

@@ -1,0 +1,49 @@
+name: Local engine and packages
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install test and build tools
+        run: python -m pip install -e '.[dev,api,api-test]' build twine
+      - name: Lint and format
+        run: |
+          python -m ruff check .
+          python -m ruff format --check .
+      - name: Test with synthetic fixtures
+        run: python -m pytest
+      - name: Build wheel from source distribution
+        run: |
+          python -m build
+          python -m twine check --strict dist/*.whl dist/*.tar.gz
+      - name: Check independent CLI and API installations
+        run: |
+          wheel=$(realpath dist/*.whl)
+          for mode in cli api; do
+            envdir="$RUNNER_TEMP/$mode"
+            python -m venv "$envdir"
+            args=()
+            extra=""
+            if [[ $mode == api ]]; then
+              args=(--api)
+              extra="[api]"
+            fi
+            "$envdir/bin/python" -m pip install "$wheel$extra"
+            "$envdir/bin/python" -m pip check
+            (cd "$RUNNER_TEMP" && "$envdir/bin/python" -I "$GITHUB_WORKSPACE/scripts/check_install.py" "${args[@]}")
+          done
