@@ -1,6 +1,6 @@
 # Defensive security review
 
-Stage 7B.3 · 20 December 2026 · LogBridge 0.5.0.dev0 · parent `daecbd3`
+Stage 7B.3 · 20 December 2026 · LogBridge 0.5.0.dev0 · parent `6a72584`
 
 The review covered the local application and its handling of untrusted data. It combined source inspection, synthetic regression tests with disposable databases, offline browser checks and replay of the existing verified benchmark corpus. The findings below describe implementation gaps and their potential impact. No incident or compromise is inferred. See the [trust boundaries](threat-model.md) and [deployment, backup and disclosure guidance](../../SECURITY.md).
 
@@ -58,7 +58,7 @@ These limits cover individual operations or accounted payloads. They exclude int
 
 ### Performance against Stage 7B.2
 
-The unchanged quick harness completed 34/34 cases on both `daecbd3` and the final working tree. Synthetic seed 73, Python 3.14.10, one warm-up and three measured trials per case, 1,000 parsing records, 100 database rows, 100 observations per query and loopback delivery at 10 messages/s for two seconds. Per transport and version, 60 sent, 60 observed, 54 committed, six intentionally rejected, zero dropped. The [full Stage 7B.2 load sweep](../evaluation/performance-optimization.md) was outside this quick comparison.
+The unchanged quick harness completed 34/34 cases on both `6a72584` and the final working tree. Synthetic seed 73, Python 3.14.10, one warm-up and three measured trials per case, 1,000 parsing records, 100 database rows, 100 observations per query and loopback delivery at 10 messages/s for two seconds. Per transport and version, 60 sent, 60 observed, 54 committed, six intentionally rejected, zero dropped. The [full Stage 7B.2 load sweep](../evaluation/performance-optimization.md) was outside this quick comparison.
 
 | Median rate in records/s | Parent | Final quick run |
 |---|---:|---:|

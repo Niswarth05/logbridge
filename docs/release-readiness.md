@@ -1,8 +1,8 @@
 # Local release readiness
 
-**20 December 2026 · Stage 7C.1 · 0.5.0.dev0 on 9121d61**
+**20 December 2026 · Stage 7C.1 · 0.5.0.dev0 on abfb0ad**
 
-The development build passed local verification. Public release is **blocked** pending owner decisions below. This checkpoint prepares documentation, a disposable demo, packaging and CI. The only application change corrects the help text for `serve`. No release tag, upload, remote repository or history rewrite is part of this check.
+The following measurements describe the pre-release build. The [v0.5.0 release notes](release-notes.md) and [changelog](../CHANGELOG.md) describe the final package. Historical benchmark versions identify the builds actually tested.
 
 ## Verification
 
@@ -24,7 +24,7 @@ Built a source distribution from the reviewed file set and a universal Python wh
 
 Four fresh non-editable wheel installs passed `pip check` and the [installed-command checks](../scripts/check_install.py) outside the checkout. Each Python version ran both the standard-library CLI alone and the API extra. Each profile stored four events, found the single 403, retrieved exact JSON and verified all four digests. Both API installs served health, statistics, event searches, dashboard, Swagger UI and local JavaScript over loopback. The [quickstart](quickstart.md) source install, parser examples and separate offline wheelhouse install also passed.
 
-The workflow grants read-only repository contents access, uses pinned action commits and omits private datasets and long benchmarks. YAML, matrix and shell syntax were checked locally. GitHub Actions has **not** run remotely. See [contributor checks](../CONTRIBUTING.md#verification).
+The workflow grants read-only repository contents access, uses pinned action commits and omits private datasets and long benchmarks. YAML, matrix and shell syntax were checked locally. For subsequent remote results see [GitHub Actions](https://github.com/Niswarth05/logbridge/actions). See [contributor checks](../CONTRIBUTING.md#verification).
 
 ## Dependency audit and repository review
 
@@ -32,7 +32,7 @@ On the review date, experimental `uv audit` 0.13.13 checked the resolved API and
 
 These are point-in-time advisory and file comparisons. They exclude OS packages, interpreter, SQLite, build tools and a complete independent inventory of embedded JavaScript. Review [deployment guidance](../SECURITY.md) and the [defensive review](security/security-review.md) before use.
 
-Reviewed reachable Git history, annotated tags and intended files for private paths, credential patterns, keys and generated artifacts. Reviewed synthetic examples and image contents separately. No application secrets were identified. Pattern checks cannot prove their absence. Historical Git identity metadata needs owner review before publication.
+Reviewed reachable Git history, annotated tags and intended files for private paths, credential patterns, keys and generated artifacts. Reviewed synthetic examples and image contents separately. No application secrets were identified. Pattern checks cannot prove their absence. The publication review below covers historical identity metadata.
 
 ## Performance comparison
 
@@ -52,17 +52,17 @@ The main 1,000/s trials accepted 5,400 and rejected the intended 600 per transpo
 
 ### Recheck of the 50-parser result
 
-The [earlier 7.3% slowdown](security/security-review.md) **did not reproduce consistently**. The separate historical runs above differed by −10.64%. To control for run order, alternated the engine from `daecbd3` and the current engine for 12 pairs using the same [registry worker](../benchmarks/performance/parsing.py). Each side ran in a fresh process with the source location checked, 200 warm-up inputs and three 10,000-record `hit-50` trials. The median of each side’s trial medians was 57,565 and 57,864 records/s respectively. The median paired change was +0.91%, ranging from −4.54% to +9.85%, with five slower pairs. This evidence does not establish a repeatable penalty or a speedup.
+The [earlier 7.3% slowdown](security/security-review.md) **did not reproduce consistently**. The separate historical runs above differed by −10.64%. To control for run order, alternated the engine from `6a72584` and the current engine for 12 pairs using the same [registry worker](../benchmarks/performance/parsing.py). Each side ran in a fresh process with the source location checked, 200 warm-up inputs and three 10,000-record `hit-50` trials. The median of each side’s trial medians was 57,565 and 57,864 records/s respectively. The median paired change was +0.91%, ranging from −4.54% to +9.85%, with five slower pairs. This evidence does not establish a repeatable penalty or a speedup.
 
 ## Migration readiness
 
 Created five events with the tagged v0.4.0 code and ran the [documented backup](../SECURITY.md#back-up-and-restore). Read-only search left the snapshot byte-identical. On a separate copy the first writer migrated the search projection and added four Nginx events. All nine verified, including the five unchanged JSON and digest pairs. Restoring the backup to a fresh directory recovered exactly the original five. SQLite integrity and foreign-key checks passed. Allow time and free space for the first write. Follow the [upgrade rehearsal](release-notes.md#upgrade-rehearsal) before touching a working database. An in-place downgrade was not tested.
 
-## Release blockers and publication prerequisites
+## Publication review — 21 December 2026
 
-1. **License and distribution rights.** The owner must select and approve project terms, confirm redistribution rights for bundled material and retain third-party notices. No project license has been assigned. Keep separately licensed evaluation corpora out of distributions.
-2. **Privacy review.** Commit and tag metadata include an institutional email address. Obtain owner clearance before making that history public. No identity metadata was rewritten.
-3. **Release authorization.** Confirm public project and private disclosure locations, review links and image rendering at the intended destination, approve final metadata and version, then rebuild and repeat checks on the exact release candidate. A public repository, CI run, tag and distribution upload require separate authorization.
+- The owner approved [Apache-2.0](../LICENSE) for LogBridge. [NOTICE](../NOTICE) identifies the bundled Swagger UI assets. The original vendor license and notices remain in the package. External evaluation datasets remain separate.
+- The publication repository uses the owner's GitHub no-reply address. This changed all 16 historical commit IDs and the four annotated tag object IDs. Commit contents, messages, names, dates, ancestry and historical tag names were preserved. No signed commits or tags were present. The report references below the repository root use public commit IDs where applicable. Older snapshots may contain pre-publication identifiers.
+- The original history stays private. Use a fresh clone of the [public repository](https://github.com/Niswarth05/logbridge) for development. Never merge a private pre-publication branch into it. See the [security guide](../SECURITY.md) for responsible disclosure.
 
 ## Documented limitations
 

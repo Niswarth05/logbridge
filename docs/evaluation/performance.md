@@ -1,6 +1,6 @@
 # Performance and resource baseline
 
-Stage 7B.1 · LogBridge 0.5.0.dev0 · Measured 19 December 2026, verified 20 December 2026 · engine `02307dd1cc36c369fb4237da71867f32bc1b9c9e`
+Stage 7B.1 · LogBridge 0.5.0.dev0 · Measured 19 December 2026, verified 20 December 2026 · engine `1d2fa1225ed3a12833b860e3b3b35acc68f02ed2`
 
 **SQLite persistence dominated ingestion on this machine.** Auto parsing sustained 57,644 mixed records/s over a million inputs. At 3,000 inputs the file path saved 268 events/s, including serialization, SHA-256 and one durable transaction per event. The transport writer saved 257/s including payload and session evidence. These are different workloads. Use the loopback measurements below for delivery behavior.
 

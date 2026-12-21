@@ -1,6 +1,6 @@
 # Declarative parser definitions
 
-LogBridge v0.5.0.dev0 executes locally approved JSON definitions. Each definition classifies one log format and maps observed values to the existing event model. Select a definition only after reviewing its field meanings and checking representative records.
+LogBridge v0.5.0 executes locally approved JSON definitions. Each definition classifies one log format and maps observed values to the existing event model. Select a definition only after reviewing its field meanings and checking representative records.
 
 ## Version 1
 

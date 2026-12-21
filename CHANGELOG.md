@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.5.0 (unreleased)
+## 0.5.0 — 21 December 2026
 
-The development version remains `0.5.0.dev0`. See [draft release notes and upgrade steps](docs/release-notes.md).
+[Release notes and upgrade steps](docs/release-notes.md) · [Apache License 2.0](LICENSE) · [Third-party notices](NOTICE)
 
 - Added bounded JSON parsers. Schema v1 supports delimited and key-value records. Schema v2 supports reviewed CSV, TSV and pipe columns, including explicit-only selection. Added CLI validation, testing, listing and `--parser-dir`.
 - Added opt-in `--retain-unknown` for automatic CLI and collector ingestion. Store eligible unmatched records with provenance and SHA-256 separately from events. Compare structural variants, choose a retention policy and inspect mapping suggestions supported by distinct samples.

@@ -1,6 +1,6 @@
 # Structural grouping and representative retention
 
-Stage 7A.2 · LogBridge 0.5.0.dev0 · 19 December 2026 · Baseline `503140715db05d429b6fc0635c3f926596bfb20e`
+Stage 7A.2 · LogBridge 0.5.0.dev0 · 19 December 2026 · Baseline `82aa751226a3dd2f63eb6272f612c2756e48df4d`
 
 **Secondary comparison reduced mixed-template groups from 29 to 12 on development data and 24 to 6 on held-out data.** The 104 original discovery fingerprints remain unchanged. At five samples per fingerprint the representative policy preserved 158 structural profiles instead of 137. It also increased ingestion cost. One held-out ZooKeeper template fragmented. The original layout and mapping scores did not improve.
 

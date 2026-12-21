@@ -1,6 +1,6 @@
 # Contributing to LogBridge
 
-Start with a small, reproducible case. Use synthetic records and keep any real evidence on the machine where it was collected. Before submitting code, confirm the owner's contribution and licensing terms. The repository has no approved project license yet.
+Start with a small, reproducible case. Use synthetic records and keep any real evidence on the machine where it was collected. Contributions are covered by the [Apache License 2.0](LICENSE) unless explicitly stated otherwise. Submit only work you have permission to contribute and retain relevant third-party notices.
 
 ## Development setup
 

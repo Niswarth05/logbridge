@@ -1,6 +1,6 @@
 # LogBridge
 
-**Offline security log normalization and parser review** · Python 3.11+ · Development version `0.5.0.dev0`
+**Offline security log normalization and parser review** · Python 3.11+ · [Release v0.5.0](https://github.com/Niswarth05/logbridge/releases/tag/v0.5.0)
 
 LogBridge turns supported firewall, authentication and HTTP logs into searchable JSON events. It keeps the original text alongside normalized fields so an analyst can check how each event was interpreted. The CLI runs on the Python standard library. The optional local dashboard adds investigation, file import and Parser Studio.
 
@@ -116,7 +116,7 @@ With the development extras installed, `make benchmark-performance-quick` runs s
 
 Use a private, single-operator workstation. Local processes share API privileges. The dashboard binds to loopback and enforces Host, origin and CSRF checks. Stored logs and backups can contain credentials and personal data. A digest checks consistency with saved bytes. A writer able to change both can produce a matching pair. [Deployment and backups](SECURITY.md) · [Threat model](docs/security/threat-model.md) · [Security review](docs/security/security-review.md)
 
-File records are limited to 64 KiB including line endings. General RFC 5424 envelopes, arbitrary SSH service notices, multiline records and custom access-log layouts are outside built-in coverage. Real UFW validation is pending. This development build makes no production-readiness, OCSF compliance or security certification claim.
+File records are limited to 64 KiB including line endings. General RFC 5424 envelopes, arbitrary SSH service notices, multiline records and custom access-log layouts are outside built-in coverage. Real UFW validation is pending. This release makes no production-readiness, OCSF compliance or security certification claim.
 
 ## Development and roadmap
 
@@ -128,6 +128,8 @@ make lint
 
 See [Contributing](CONTRIBUTING.md) for parser tests, fixtures and offline browser checks. Next priorities are real UFW validation, broader independent mapping evaluation and longer collection trials. Authentication, encrypted transport and storage protection need separate design.
 
-[Changelog](CHANGELOG.md) · [Draft release notes](docs/release-notes.md) · [Third-party notices](src/logbridge/swagger_ui/VENDOR.md)
+[Changelog](CHANGELOG.md) · [Release notes](docs/release-notes.md) · [Third-party notices](src/logbridge/swagger_ui/VENDOR.md)
 
-**License status** — The owner has not selected a project license. The bundled Swagger UI license applies to that distribution. Public open-source release is pending owner approval.
+## License
+
+LogBridge is licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for attributions. Bundled Swagger UI assets and their components retain their [upstream terms](src/logbridge/swagger_ui/VENDOR.md). External evaluation datasets have [separate terms](docs/evaluation/real-world-evaluation.md) and are excluded from this distribution.

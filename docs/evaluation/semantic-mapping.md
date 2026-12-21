@@ -1,6 +1,6 @@
 # Semantic mapping on native records
 
-Stage 7A.3 · LogBridge 0.5.0.dev0 · 19 December 2026 · Baseline `5c1d844e4f5a73e68941cb48060543db26509496`
+Stage 7A.3 · LogBridge 0.5.0.dev0 · 19 December 2026 · Baseline `a20c6aa440c4d433167540769a5cceb0ae6bcc25`
 
 **Confirmed headers recovered the four missing Zeek endpoint roles.** On the original 31 positions, correct suggestions rose from 6 to 10, with no incorrect suggestions. Without labels, none of those ten roles was suggested. This is a result for three small probes from two known schemas, with overlapping UCI samples. It does not estimate transfer to arbitrary logs.
 

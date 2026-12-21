@@ -1,6 +1,6 @@
 # Real-world and unseen format evaluation
 
-Stage 7A · LogBridge 0.5.0.dev0 · 19 December 2026 · Baseline `f1da1a47ee297641f08ad67308303464b4c19628`
+Stage 7A · LogBridge 0.5.0.dev0 · 19 December 2026 · Baseline `ddc77fc2245f49ff3bfefda6762fb64b0acc72eb`
 
 ## Executive summary
 

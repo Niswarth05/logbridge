@@ -1,6 +1,6 @@
 # Native column evaluation
 
-Stage 7A.1 · LogBridge 0.5.0.dev0 · 19 December 2026 · Baseline `3fb468fe928810809ef1fdad276a115a4dcad714`
+Stage 7A.1 · LogBridge 0.5.0.dev0 · 19 December 2026 · Baseline `60b4f0b9cd5390583faa464dca1d06a4e140b63a`
 
 **Both native schemas reached approval and activation with explicit selection.** The reviewed definitions reproduced the original text and every scored field on 3,638 regression rows and 4,784 additional firewall rows. Automatic selection remains unproven on these real sources.
 

@@ -2,7 +2,7 @@
 
 ## Project scope
 
-LogBridge is an offline-first, vendor-agnostic Universal Log Pre-processing Framework inspired by SIH26156. The v0.2.0 release provides a standardized event model, UFW, OpenSSH, and Nginx parsers, and a file-based CLI with optional SQLite storage, verification, and search. The v0.3.0 release adds a local API, investigation dashboard, offline API documentation, and browser-based file import. The v0.4.0 release adds UDP and TCP collection, session monitoring, and observed source provenance. AI and other live transports are outside this release.
+LogBridge is an offline-first, vendor-agnostic Universal Log Pre-processing Framework inspired by SIH26156. The v0.2.0 release provides a standardized event model, UFW, OpenSSH, and Nginx parsers, and a file-based CLI with optional SQLite storage, verification, and search. The v0.3.0 release adds a local API, investigation dashboard, offline API documentation, and browser-based file import. The v0.4.0 release adds UDP and TCP collection, session monitoring, and observed source provenance. The v0.5.0 release adds declarative parsers, unknown-format discovery, visual mapping, parser approval and activation, and historical reprocessing. AI and other live transports are outside this release.
 
 ## Architecture
 
@@ -52,7 +52,7 @@ As the framework grows, keep source ingestion, parser selection and execution, n
 - Represent missing fields explicitly or omit them according to the schema. Never fabricate values. Document any derivation and preserve its provenance.
 - Add automated tests for each core feature. Cover malformed input and missing fields when adding log processing. Use synthetic fixtures and keep sensitive logs, captures, and credentials out of Git.
 - Run `make test` and `make lint` before submitting changes. Use `make install` to set up the development environment.
-- After each successfully verified implementation stage, review the intended files and create a descriptive local commit in the existing `.git-local` repository. Verify the commit and working tree. Release tags and remote pushes each require separate explicit authorization.
+- After each successfully verified implementation stage, review the intended files and create a descriptive local commit in a clone of `https://github.com/Niswarth05/logbridge.git` using its standard `.git` directory. Keep the private pre-publication `.git-local` repository and backups separate. Never merge or push their unsanitized references. Verify the commit and working tree. Release tags and remote pushes each require separate explicit authorization.
 
 ## Long-term objectives
 

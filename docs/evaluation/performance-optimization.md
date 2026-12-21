@@ -6,7 +6,7 @@ Stage 7B.2 · LogBridge 0.5.0.dev0 · 20 December 2026
 
 ## Reproduce the comparison
 
-The [original baseline](performance.md), runner, seed, input sizes and safety limits are unchanged. The baseline engine at `02307dd` also shipped in `896cdfb`. These measurements used the Stage 7B.2 working tree on that parent. Run in order on Linux from an editable install with the API and test extras, with the verified development corpus already available. Choose unused output directories.
+The [original baseline](performance.md), runner, seed, input sizes and safety limits are unchanged. The baseline engine at `1d2fa12` also shipped in `6b9f4d0`. These measurements used the Stage 7B.2 working tree on that parent. Run in order on Linux from an editable install with the API and test extras, with the verified development corpus already available. Choose unused output directories.
 
 ```sh
 make benchmark-performance PERF_ARGS='--sections parse registry --db-counts 1000 3000 --output dist/perf-optimized-parse'

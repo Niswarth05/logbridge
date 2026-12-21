@@ -1,0 +1,9 @@
+LogBridge
+
+This distribution includes Swagger UI 5.36.0 (swagger-ui).
+Copyright 2020-2021 SmartBear Software Inc.
+
+The unmodified Swagger UI assets are distributed under the Apache License 2.0.
+The upstream LICENSE, NOTICE and swagger-ui-bundle.js.LICENSE.txt are included
+in src/logbridge/swagger_ui in the source distribution and logbridge/swagger_ui
+in the installed package. Bundled components retain their respective licenses.

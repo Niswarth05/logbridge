@@ -46,3 +46,18 @@ credentials.json
 secrets.toml
 *.key
 *.pem
+
+# Private archives, alternate environments and local settings
+*.bundle
+*.bak
+*.backup
+*.dump
+*.zip
+*.tar.gz
+*.whl
+.venv*/
+.envrc
+/.codex/
+/.agents/
+/private/
+/backups/

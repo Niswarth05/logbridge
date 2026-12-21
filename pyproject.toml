@@ -1,12 +1,14 @@
 [build-system]
-requires = ["setuptools>=64"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "logbridge"
-version = "0.5.0.dev0"
+version = "0.5.0"
 description = "An offline-first, vendor-agnostic security log pre-processing framework."
 readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.11"
 dependencies = []
 keywords = ["security", "log-normalization", "syslog", "forensics"]
@@ -17,6 +19,11 @@ classifiers = [
     "Topic :: System :: Logging",
     "Topic :: Security",
 ]
+
+[project.urls]
+Repository = "https://github.com/Niswarth05/logbridge"
+Documentation = "https://github.com/Niswarth05/logbridge/blob/v0.5.0/docs/quickstart.md"
+Changelog = "https://github.com/Niswarth05/logbridge/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 dev = ["pytest>=8.4,<10", "ruff>=0.11,<1"]
