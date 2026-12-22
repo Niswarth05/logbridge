@@ -17,12 +17,13 @@ _TAGGED_MESSAGE = re.compile(
     r"(?:(?P<hostname>[A-Za-z0-9_.-]+)[ \t]+)?"
     r"sshd(?:-session)?(?:\[[0-9]+\])?:[ \t]+(?P<message>.*)"
 )
+_ATTEMPT_PREFIX = r"(?P<status>Accepted|Failed)[ \t]+(?P<method>password|publickey)"
+_ATTEMPT_START = re.compile(_ATTEMPT_PREFIX + r"(?=[ \t]|$)")
 _ATTEMPT = re.compile(
-    r"(?P<status>Accepted|Failed) (?P<method>password|publickey) for "
-    r"(?P<invalid_user>invalid user )?(?P<username>\S+) from (?P<address>\S+) "
-    r"port (?P<port>\S+) ssh2(?:: (?P<key_description>\S.*))?"
+    _ATTEMPT_PREFIX + r"[ \t]+for[ \t]+(?P<invalid_user>invalid[ \t]+user[ \t]+)?"
+    r"(?P<username>\S+)[ \t]+from[ \t]+(?P<address>\S+)[ \t]+"
+    r"port[ \t]+(?P<port>\S+)[ \t]+ssh2(?::[ \t]+(?P<key_description>\S.*))?"
 )
-_ATTEMPT_START = re.compile(r"(?:Accepted|Failed) (?:password|publickey)(?: |$)")
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,7 +45,7 @@ class SshParser(Parser[SshRecord]):
     """Parse authentication attempts tagged sshd or sshd-session."""
 
     parser_id = "ssh"
-    version = "0.1.1"
+    version = "0.1.2"
 
     def recognizes_incomplete(self, raw_log: str) -> bool:
         """Recognize an authentication attempt even if its tail is incomplete."""

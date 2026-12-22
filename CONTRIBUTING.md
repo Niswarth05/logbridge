@@ -15,6 +15,8 @@ make test
 make lint
 ```
 
+The `api-test` extra includes HTTPX for direct ASGI requests and HTTPX2 for current Starlette TestClient versions. Refresh the extras with the install command above if Starlette warns about its HTTPX fallback.
+
 `make install` installs the smaller editable development profile with pytest and Ruff. API tests can skip when their dependencies are missing. For a second interpreter use a separate virtual environment and set `VENV` on each Make invocation.
 
 ## Find the relevant code

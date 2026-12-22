@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "logbridge"
-version = "0.5.0"
+version = "0.5.1.dev0"
 description = "An offline-first, vendor-agnostic security log pre-processing framework."
 readme = "README.md"
 license = "Apache-2.0"
@@ -28,7 +28,8 @@ Changelog = "https://github.com/Niswarth05/logbridge/blob/main/CHANGELOG.md"
 [project.optional-dependencies]
 dev = ["pytest>=8.4,<10", "ruff>=0.11,<1"]
 api = ["anyio>=4.14.2,<5", "fastapi>=0.115,<1", "pydantic>=2,<3", "uvicorn>=0.34,<1"]
-api-test = ["httpx>=0.27,<1"]
+# Direct ASGI tests use HTTPX. Current Starlette TestClient prefers HTTPX2.
+api-test = ["httpx>=0.27,<1", "httpx2>=2,<3"]
 
 [project.scripts]
 logbridge = "logbridge.cli:main"

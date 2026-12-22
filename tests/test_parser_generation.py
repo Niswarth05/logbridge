@@ -391,3 +391,20 @@ def test_protected(studio, route):
             == 413
         )
     post(client, endpoint + "?db=forged", data, 422)
+
+
+def test_sample_tests_cannot_establish_endpoint_direction() -> None:
+    """Both assignments agree with their own extraction rules, only one with the source."""
+    page = page_for(
+        "SYN-FW|192.0.2.10|198.51.100.1|DENY",
+        "SYN-FW|192.0.2.11|198.51.100.2|ALLOW",
+    )
+    endpoints = ["source_ip", "destination_ip"]
+    for roles in (endpoints, endpoints[::-1]):
+        draft = build(page, [None, *roles, "action"])
+        report = run_parser_tests(draft, page, [], preview_index=0)
+        assert report["passed"]
+        assert report["field_mismatches"] == report["warning_count"] == 0
+        preview = report["preview"]
+        assert preview[roles[0]] == "192.0.2.10"
+        assert preview[roles[1]] == "198.51.100.1"

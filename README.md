@@ -1,6 +1,6 @@
 # LogBridge
 
-**Offline security log normalization and parser review** · Python 3.11+ · [Release v0.5.0](https://github.com/Niswarth05/logbridge/releases/tag/v0.5.0)
+**Offline security log normalization and parser review** · Python 3.11+ · Development `0.5.1.dev0` · [Release v0.5.0](https://github.com/Niswarth05/logbridge/releases/tag/v0.5.0)
 
 LogBridge turns supported firewall, authentication and HTTP logs into searchable JSON events. It keeps the original text alongside normalized fields so an analyst can check how each event was interpreted. The CLI runs on the Python standard library. The optional local dashboard adds investigation, file import and Parser Studio.
 
@@ -69,6 +69,8 @@ Use `--parser auto --retain-unknown --db PATH` on file or collector ingestion. O
 3. Generate and test a draft. Approval registers an inactive version. Activation changes future selection for that database.
 4. To revisit history, preview retained observations and confirm a separate batch. This appends linked events, leaves old events intact and skips samples already processed by the same definition.
 
+**Check field meaning before approval.** Studio tests extraction against the assignments you chose. Reversing two valid IP columns can produce zero field mismatches. Compare the preview with a known source and destination from the log producer’s documentation or a controlled event. [Worked example](docs/parser-generation.md#checking-endpoint-direction)
+
 [Studio recipes](docs/studio.md) · [Mapping rules](docs/candidate-mapping.md) · [Generation](docs/parser-generation.md) · [Registry](docs/registry.md) · [Historical reprocessing](docs/reprocessing.md)
 
 ### Use a local definition
@@ -103,7 +105,7 @@ flowchart LR
 
 ## Evaluation
 
-- [Known formats](docs/evaluation/real-world-evaluation.md) matched 4,614 of 4,615 **in-scope** records in the SSH and combined HTTP study. The full corpus contained 20,644 records. Most were outside those grammars.
+- The [maintenance replay](docs/evaluation/real-world-evaluation.md#openssh-maintenance-replay) matched 4,615 of 4,615 **in-scope** SSH and combined HTTP records, up from 4,614 in v0.5.0. The other 16,029 records in the main corpus were outside those grammars.
 - [Native columns](docs/evaluation/native-columns.md) required human review. In [three small mapping probes](docs/evaluation/semantic-mapping.md), confirmed labels supported 10 correct suggestions across 31 positions. Removing the labels produced none. [Structural comparison](docs/evaluation/structural-groups.md) reduced mixed-template groups but left some collisions.
 
 ### Measure local performance
@@ -116,7 +118,7 @@ With the development extras installed, `make benchmark-performance-quick` runs s
 
 Use a private, single-operator workstation. Local processes share API privileges. The dashboard binds to loopback and enforces Host, origin and CSRF checks. Stored logs and backups can contain credentials and personal data. A digest checks consistency with saved bytes. A writer able to change both can produce a matching pair. [Deployment and backups](SECURITY.md) · [Threat model](docs/security/threat-model.md) · [Security review](docs/security/security-review.md)
 
-File records are limited to 64 KiB including line endings. General RFC 5424 envelopes, arbitrary SSH service notices, multiline records and custom access-log layouts are outside built-in coverage. Real UFW validation is pending. This release makes no production-readiness, OCSF compliance or security certification claim.
+File records are limited to 64 KiB including line endings. [OpenSSH attempts](docs/cli.md#parse-an-openssh-authentication-log) accept repeated spaces and horizontal tabs between fields. Usernames still occupy one token. General RFC 5424 envelopes, arbitrary SSH service notices, multiline records and custom access-log layouts are outside built-in coverage. Real UFW validation is pending. This release makes no production-readiness, OCSF compliance or security certification claim.
 
 ## Development and roadmap
 
@@ -126,7 +128,7 @@ make test
 make lint
 ```
 
-See [Contributing](CONTRIBUTING.md) for parser tests, fixtures and offline browser checks. Next priorities are real UFW validation, broader independent mapping evaluation and longer collection trials. Authentication, encrypted transport and storage protection need separate design.
+See [Contributing](CONTRIBUTING.md) for parser tests, fixtures and offline browser checks. Stage 8A will address independent semantic validation. Real UFW validation and longer collection trials remain open. Authentication, encrypted transport and storage protection need separate design.
 
 [Changelog](CHANGELOG.md) · [Release notes](docs/release-notes.md) · [Third-party notices](src/logbridge/swagger_ui/VENDOR.md)
 

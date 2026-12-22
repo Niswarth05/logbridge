@@ -147,7 +147,7 @@ export function editMappings(container, body, report, fields, base, signal, canc
       ? "Choose a target or accept a suggestion to begin."
       : !result.valid ? "Resolve the highlighted fields before continuing."
       : result.warnings.length ? "Valid with warnings. Review the highlighted fields."
-      : "Mappings valid against the current samples. No changes saved.");
+      : "Mappings valid for the observed types. Confirm field roles before generating a parser. No changes saved.");
     const first = result?.errors[0] || result?.warnings[0];
     if (first?.position != null) {
       feedback.append(button("Go to first issue", () => rows[first.position].select.focus()));

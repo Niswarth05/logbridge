@@ -45,7 +45,7 @@ def check_registry(driver, server, collector, cli: Path, temp: Path, shots: Path
         click("Suggested mappings")
         click("Edit mappings")
         click("Accept all compatible")
-        find(".mapping-feedback", "Mappings valid")
+        find(".mapping-feedback", "Mappings valid for the observed types")
         find("main button", "Generate parser").send_keys(Keys.ENTER)
         for field, value in {
             "parser_id": "lab-firewall",
@@ -62,11 +62,13 @@ def check_registry(driver, server, collector, cli: Path, temp: Path, shots: Path
         payload = find(".draft-json pre").get_attribute("textContent").encode()
         click("Test samples")
         find(".draft-results", "Sample tests passed")
+        find(".draft-results", "Swapped source and destination IPs can pass")
         click("Review and register")
         panel = find(".registry-review", "0 potential false positives")
         assert (
             sha256(payload).hexdigest() in panel.text and "192.0.2." not in panel.text
         )
+        assert "Verify field roles against the source specification" in panel.text
         assert not driver.execute_script("return arguments[0].checkValidity()", panel)
         find(".registry-review textarea").send_keys(
             "Synthetic firewall reviewed. <img> is plain text."

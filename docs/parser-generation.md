@@ -14,6 +14,19 @@ Start with the [synthetic discovery walkthrough](studio.md#explore-unknown-group
 | Approval and registration | After a passing test, [review and register](registry.md) explicitly to save one inactive version. |
 | Activation | A separate [confirmed change](registry.md#activation-and-version-management) enables an approved version for future ingestion. Historical events stay unchanged. |
 
+### Checking endpoint direction
+
+Suppose a source specification defines the columns as marker, client IP, server IP and action. In the synthetic record `SYN-FW|192.0.2.10|198.51.100.1|DENY`, the client initiated the connection.
+
+| Assignment | Preview source IP | Preview destination IP | Field mismatches |
+| --- | --- | --- | --- |
+| Client → source, server → destination | `192.0.2.10` | `198.51.100.1` | 0 |
+| Server → source, client → destination | `198.51.100.1` | `192.0.2.10` | 0 |
+
+Both addresses pass IP validation. The [sample checker](../src/logbridge/parser_testing.py) reads the columns separately from the generated extractor, but uses the draft’s own positions and targets to compute expected values. Reversing the assignments reverses both the output and the expectation. Detection controls check overlap with other formats and cannot settle endpoint direction.
+
+Before approving, use a known event with distinct endpoints. Compare **Preview event** with the producer’s field definitions or a controlled observation. Leave uncertain roles unmapped. Independent semantic validation remains future work for Stage 8A.
+
 ### Configure and review
 
 Choose a unique lowercase parser ID such as `demo-firewall`, a display name and a parser version such as `1.0.0`. The Studio version profile accepts one to three decimal components and an optional suffix such as `-beta.1` or `+local` within 64 characters. The general [version 1 loader](parser-definitions.md) still permits other printable version strings. The server rejects built-in IDs and prevents a new parser from claiming an ID already used in saved events. A previously registered ID can receive additional approved versions. Historical ID lookup can scan the event table. Separately managed CLI directories are invisible to the server.

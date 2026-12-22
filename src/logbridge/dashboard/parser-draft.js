@@ -105,7 +105,8 @@ function testResults(report, preview) {
     metric.append(label + " ", node("strong", "mono", count));
     counts.append(metric);
   }
-  result.append(title, counts);
+  result.append(title, counts, node("p", "draft-caption",
+    "Sample tests check extraction against your mappings. Swapped source and destination IPs can pass. Check each field’s meaning against a known record."));
   if (report.unmapped_sources.length) result.append(node("p", "draft-caption",
     "Unmapped sources · " + report.unmapped_sources.join(", ")));
   const hits = report.potential_false_positives;

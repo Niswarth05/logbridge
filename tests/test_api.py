@@ -74,7 +74,7 @@ def test_health_and_parsers(client: TestClient) -> None:
     assert parsers.status_code == 200
     assert {row["parser_id"]: row["version"] for row in parsers.json()["parsers"]} == {
         "ufw": "0.1.0",
-        "ssh": "0.1.1",
+        "ssh": "0.1.2",
         "nginx": "0.1.0",
     }
 

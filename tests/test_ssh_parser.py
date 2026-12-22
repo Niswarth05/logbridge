@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from logbridge.parsers import ParseError
-from logbridge.parsers.registry import record_parser
+from logbridge.parsers.registry import UnrecognizedFormat, record_parser
 from logbridge.parsers.ssh import SshParser
 
 SAMPLE = Path(__file__).resolve().parents[1] / "datasets" / "samples" / "ssh.log"
@@ -40,7 +40,7 @@ def test_synthetic_sample_maps_password_and_publickey_outcomes() -> None:
     assert accepted.event_type == "login"
     assert accepted.source_type == "openssh"
     assert accepted.parser_id == "ssh"
-    assert accepted.parser_version == "0.1.1"
+    assert accepted.parser_version == "0.1.2"
     assert accepted.source_ip == ip_address("192.0.2.10")
     assert accepted.normalized_timestamp == datetime(
         2026, 12, 5, 10, 34, 56, tzinfo=UTC
@@ -168,3 +168,59 @@ def test_unrelated_and_unsupported_records_are_rejected(raw: str) -> None:
     assert not parser.detect(raw)
     with pytest.raises(ParseError):
         parser.parse(raw)
+
+
+@pytest.mark.parametrize("gap", ["  ", "\t", " \t "])
+def test_horizontal_separators_preserve_attempt_and_key_description(gap: str) -> None:
+    description = "ED25519  SHA256:synthetic\tcomment"
+    fields = "Accepted publickey for alice from 2001:db8::1 port 51234 ssh2:"
+    raw = PREFIX + gap.join(fields.split()) + gap + description + "\r\n"
+    event = record_parser("auto")(raw)
+    assert event.raw_log == raw
+    assert (event.username, event.auth_method, event.outcome) == (
+        "alice",
+        "publickey",
+        "success",
+    )
+    assert event.source_ip == ip_address("2001:db8::1")
+    assert event.source_port == 51234
+    assert event.unmapped_fields == {"public_key_description": (description,)}
+
+
+@pytest.mark.parametrize("marker", ["invalid user  ", "invalid\tuser \t"])
+def test_invalid_user_with_horizontal_padding(marker: str) -> None:
+    raw = PREFIX + ATTEMPT.replace("bob", marker + "guest") + "\n"
+    for mode in ("ssh", "auto"):
+        event = record_parser(mode)(raw)
+        assert event.raw_log == raw
+        assert (event.invalid_user, event.username, event.outcome) == (
+            True,
+            "guest",
+            "failure",
+        )
+        assert event.source_ip == ip_address("198.51.100.20")
+        assert event.source_port == 49152
+        assert event.destination_port is None
+
+
+@pytest.mark.parametrize("gap", ["", "\v", "\f", "\r", "\n", "\u00a0"])
+def test_missing_or_non_horizontal_separator_is_rejected(gap: str) -> None:
+    with pytest.raises(ParseError):
+        SshParser().parse(PREFIX + ATTEMPT.replace("bob from", f"bob{gap}from"))
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Failed\tpassword  for invalid  user  from 192.0.2.1 port 22 ssh2",
+        "Accepted  publickey\tfor alice from 192.0.2.1 port\tssh2",
+        ATTEMPT + ":\tunexpected",
+        ATTEMPT.replace("password", "publickey") + ":  \t",
+    ],
+)
+def test_malformed_attempt_stays_out_of_unknown_discovery(message: str) -> None:
+    raw = PREFIX + message
+    assert not SshParser().detect(raw)
+    with pytest.raises(ParseError) as error:
+        record_parser("auto")(raw)
+    assert not isinstance(error.value, UnrecognizedFormat)

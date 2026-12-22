@@ -62,7 +62,7 @@ export function approvalPanel(definition, result, back, save) {
   ]), table("Reviewed mappings", ["Source", "Normalized target", "Type", "Required"],
     mappings.map(m => [m.source, m.target, m.type, m.required ? "Yes" : "No"])),
   evidence(result.summary), node("p", "panel-description",
-    "Generated and tested on bounded local evidence. Unseen formats may overlap. Approval saves this version permanently and leaves it inactive. No reviewer identity is authenticated."));
+    "Verify field roles against the source specification before approval. Sample tests cover limited local evidence. Unseen formats may overlap. Approval saves this version permanently and leaves it inactive. No reviewer identity is authenticated."));
   const json = node("details", "draft-json");
   json.append(node("summary", "", "Full definition and value mappings"), node("pre", "code-block", JSON.stringify(definition, null, 2)));
   form.append(json);

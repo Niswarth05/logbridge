@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.1.dev0 — Unreleased
+
+- OpenSSH parser `0.1.2` accepts one or more ASCII spaces or horizontal tabs between authentication fields. Matching incomplete attempts stay out of unknown discovery. Raw text and previously stored events remain unchanged. The [Stage 7A replay](docs/evaluation/real-world-evaluation.md#openssh-maintenance-replay) recovered the missed invalid-user attempt.
+- Parser Studio explains the limits of type checks and sample tests during mapping, testing and approval. [Swapped IP roles](docs/parser-generation.md#checking-endpoint-direction) can still pass. Independent semantic validation is reserved for Stage 8A.
+- Added HTTPX2 to the optional API test dependencies for current Starlette TestClient support. CLI and server runtime dependencies are unchanged.
+
 ## 0.5.0 — 21 December 2026
 
 [Release notes and upgrade steps](docs/release-notes.md) · [Apache License 2.0](LICENSE) · [Third-party notices](NOTICE)

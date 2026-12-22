@@ -81,7 +81,7 @@ flowchart LR
     T -->|Passed| R[Review receipt]
 ```
 
-The browser keeps the editable draft in memory. [Validation](../src/logbridge/mapping_validation.py) rebuilds evidence server-side. [Generation](../src/logbridge/parser_generation.py) uses the same [schema validator](../src/logbridge/parsers/definition.py) as the CLI. V1 supports named or delimited data. V2 requires reviewed native columns and defaults to explicit selection. [Sample tests](../src/logbridge/parser_testing.py) check the actual engine against bounded evidence. Preview and download do not install a parser.
+The browser keeps the editable draft in memory. [Validation](../src/logbridge/mapping_validation.py) rebuilds evidence server-side. [Generation](../src/logbridge/parser_generation.py) uses the same [schema validator](../src/logbridge/parsers/definition.py) as the CLI. V1 supports named or delimited data. V2 requires reviewed native columns and defaults to explicit selection. [Sample tests](../src/logbridge/parser_testing.py) check the actual engine against bounded evidence. They derive expected values from the same reviewed positions and targets, so [endpoint direction](parser-generation.md#checking-endpoint-direction) still requires independent evidence from the operator. Preview and download do not install a parser.
 
 ## 5. Approval and activation
 

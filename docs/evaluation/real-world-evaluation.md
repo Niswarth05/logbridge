@@ -14,6 +14,22 @@ Stage 7A · LogBridge 0.5.0.dev0 · 19 December 2026 · Baseline `ddc77fc2245f49
 
 The product code, detectors, normalization rules, registry and retention defaults were unchanged. No production parser was activated.
 
+## OpenSSH maintenance replay
+
+On 22 December 2026 we replayed the same pinned inputs with v0.5.0 (`0b6e068`) and `0.5.1.dev0`. The original Stage 7A measurements below remain historical. Use the [study commands](#reproduce-the-study) in each checkout with separate report paths.
+
+Loghub OpenSSH row 189 (E10) has two spaces after `invalid user`. The former grammar expected exactly one. Parser `0.1.2` accepts runs of ASCII spaces and horizontal tabs at field boundaries. The retained raw line stays intact.
+
+| Metric | v0.5.0 | 0.5.1.dev0 |
+| --- | ---: | ---: |
+| Exact in-scope SSH attempts | 518/519 | 519/519 |
+| Matching present SSH values | 3,242/3,242 | 3,249/3,249 |
+| Out-of-scope SSH records rejected | 1,481/1,481 | 1,481/1,481 |
+| Supported SSH and combined HTTP records matched | 4,614/4,615 | 4,615/4,615 |
+| Incorrect parser selections in the main corpus | 0 | 0 |
+
+All 519 yearless SSH timestamps still produced warnings and no inferred UTC value. The SSH cohort covers password attempts. Public-key spacing is covered by synthetic regression tests. No claim about other SSH messages or real UFW compatibility follows from this replay.
+
 ## Reproduce the study
 
 Use a source checkout with the baseline engine and the evaluation harness. The developer environment needs no additional packages. Review the source terms below before downloading. Run from the repository root.
