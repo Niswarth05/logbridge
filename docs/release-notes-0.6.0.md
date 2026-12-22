@@ -1,6 +1,8 @@
 # LogBridge v0.6.0 release notes
 
-**Draft for review · local development build `0.6.0.dev0` · unpublished**
+**22 December 2026 · Independent semantic validation**
+
+LogBridge now checks what a parser's output means against examples you label independently. Use the CLI for repeatable comparisons or review results in Parser Studio before registering a version.
 
 ## Changes since v0.5.0
 
@@ -8,6 +10,19 @@
 - Load the same JSON in [Parser Studio](screenshots.md#independent-validation). Structural tests and field comparisons have separate results. A labeled mismatch or parse failure blocks registration. Partial and unassessed results require explicit acknowledgement. A passing check covers only the declared fields and examples.
 - Approval reruns the checks on the server. A failed final comparison invalidates the matching receipt. Retest with passing evidence or correct the draft. The audit summary records both digests, counts, outcome and applicable risk acknowledgement. The label file and comparisons stay out of the registry. Oversized expectation uploads return HTTP 413.
 - OpenSSH parser `0.1.2` handles tabs and repeated spaces between supported authentication fields. Standalone service notices and usernames containing whitespace remain outside its scope. The optional API test environment uses HTTPX2 for current Starlette compatibility.
+
+## Install and verify
+
+Download `logbridge-0.6.0-py3-none-any.whl`, `logbridge-0.6.0.tar.gz` and `SHA256SUMS` from the [GitHub release](https://github.com/Niswarth05/logbridge/releases/tag/v0.6.0) into one directory. On Linux, verify both packages before installing the wheel.
+
+```sh
+sha256sum --check SHA256SUMS
+python3 -m venv .venv
+.venv/bin/python -m pip install ./logbridge-0.6.0-py3-none-any.whl
+.venv/bin/logbridge --version
+```
+
+For the dashboard, install `'./logbridge-0.6.0-py3-none-any.whl[api]'` instead. The API extra requires a package source or a prepared [offline wheelhouse](quickstart.md#offline-installation). The source distribution includes the synthetic examples, benchmarks and documentation.
 
 ## Upgrade and review
 

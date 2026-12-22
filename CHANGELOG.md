@@ -1,18 +1,18 @@
 # Changelog
 
-## 0.6.0.dev0 — Unreleased
+## 0.6.0 — 22 December 2026
 
 - Endpoint review now checks whether independent labels can distinguish source and destination addresses and ports across the complete sample set. Indistinguishable roles give a partial result, CLI exit 3 and a separate risk acknowledgement in Studio. Existing approvals retain their original assessments. See the [unchanged-cohort replay](docs/release-readiness-0.6.0.md#endpoint-evidence-replay).
 - Added [independent semantic validation](docs/semantic-validation.md) for local declarative parsers. The CLI compares hand-labeled records against normalized events and returns field-level decisions, coverage counts and explicit incomplete results. Existing parser definitions remain compatible.
 - Integrated independent comparisons into Parser Studio. New registrations rerun the checks on the server, block semantic failures and require explicit acknowledgement when evidence is incomplete. Approval summaries retain coverage, digests and risk decisions. Historical approvals remain valid.
 - Added a synthetic benchmark for eight semantic faults and incomplete evidence, including reversed endpoints that pass structural tests.
 - Fixed a registration retry that could discard a failed final comparison. A failed check on the current receipt now requires a passing retest during the review window. Oversized decoded expectation files consistently return HTTP 413.
-- Added an [external evaluation and release check](docs/release-readiness-0.6.0.md), review timing probe and updated [Parser Studio screenshots](docs/screenshots.md#independent-validation). See the [draft release notes](docs/release-notes-0.6.0.md).
+- Added an [external evaluation and release check](docs/release-readiness-0.6.0.md), review timing probe and updated [Parser Studio screenshots](docs/screenshots.md#independent-validation). See the [release notes and upgrade steps](docs/release-notes-0.6.0.md).
 
-## 0.5.1.dev0 — Unreleased
+### Maintenance included since v0.5.0
 
 - OpenSSH parser `0.1.2` accepts one or more ASCII spaces or horizontal tabs between authentication fields. Matching incomplete attempts stay out of unknown discovery. Raw text and previously stored events remain unchanged. The [Stage 7A replay](docs/evaluation/real-world-evaluation.md#openssh-maintenance-replay) recovered the missed invalid-user attempt.
-- Parser Studio explains the limits of type checks and sample tests during mapping, testing and approval. [Swapped IP roles](docs/parser-generation.md#checking-endpoint-direction) can still pass. This checkpoint documented the gap ahead of Stage 8A.
+- Parser Studio explains the limits of type checks and sample tests during mapping, testing and approval. [Swapped IP roles](docs/parser-generation.md#checking-endpoint-direction) can pass structural checks. Use independent labels to test direction.
 - Added HTTPX2 to the optional API test dependencies for current Starlette TestClient support. CLI and server runtime dependencies are unchanged.
 
 ## 0.5.0 — 21 December 2026

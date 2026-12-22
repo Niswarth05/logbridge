@@ -1,6 +1,6 @@
 # Unknown records and structural groups
 
-LogBridge 0.5.0 can keep a bounded collection of examples for investigating unfamiliar log formats. Enable it independently on each file or Syslog writer with `--retain-unknown`, automatic parser selection and a SQLite database. See the [firewall walkthrough](studio.md#retain-and-inspect-unknown-records).
+LogBridge can keep a bounded collection of examples for investigating unfamiliar log formats. Enable it independently on each file or Syslog writer with `--retain-unknown`, automatic parser selection and a SQLite database. See the [firewall walkthrough](studio.md#retain-and-inspect-unknown-records).
 
 ## Eligibility and diagnostics
 

@@ -12,7 +12,7 @@ logbridge --version
 logbridge --help
 ```
 
-Expect `logbridge 0.6.0.dev0`. For the **CLI only**, replace the install line with `python -m pip install .`. Parsing, collection, search, verification and registry commands work without FastAPI. To add the dashboard later, install the API extra in that same environment. For editable development and the full test suite follow [Contributing](../CONTRIBUTING.md).
+Expect `logbridge 0.6.0`. For the **CLI only**, replace the install line with `python -m pip install .`. Parsing, collection, search, verification and registry commands work without FastAPI. To add the dashboard later, install the API extra in that same environment. For editable development and the full test suite follow [Contributing](../CONTRIBUTING.md).
 
 ## Parse and verify
 
@@ -53,11 +53,11 @@ python -m pip wheel --wheel-dir dist/wheelhouse '.[api]'
 Transfer the wheelhouse over a trusted channel and verify its contents. In a fresh activated environment at the destination, from the directory containing the transferred `wheelhouse`, run the following command. It installs a prebuilt wheel without a build backend or package index at the destination.
 
 ```sh
-python -m pip install --no-index --find-links wheelhouse 'logbridge[api]==0.6.0.dev0'
+python -m pip install --no-index --find-links wheelhouse 'logbridge[api]==0.6.0'
 python -m pip check
 ```
 
-Use `logbridge==0.6.0.dev0` for the CLI profile. The dashboard and documentation use locally bundled assets. External evaluation datasets are optional and separately licensed.
+Use `logbridge==0.6.0` for the CLI profile. The dashboard and documentation use locally bundled assets. External evaluation datasets are optional and separately licensed.
 
 ## Troubleshooting
 

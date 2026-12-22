@@ -2,7 +2,7 @@
 
 **22 December 2026 · Stage 8D · 0.6.0.dev0 · baseline f48bd00**
 
-**GO for release approval.** No unresolved blocker in the tested local workflows. This is a development checkpoint. Before publishing, obtain approval, update the version and package documentation link, then rebuild and verify the actual release artifacts. See the [draft notes](release-notes-0.6.0.md).
+This report records the pre-release evaluation of the development build. See the [v0.6.0 release notes](release-notes-0.6.0.md) for downloadable packages and upgrade guidance.
 
 ## Endpoint evidence replay
 

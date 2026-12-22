@@ -1,6 +1,6 @@
 # Security guidance for LogBridge
 
-LogBridge 0.5.0 is an offline investigation tool for **one trusted operator on a private workstation**. Anyone who can run a client on the same loopback interface may be able to read records, obtain a CSRF token and change state, including parser activation. Use a dedicated VM if other users or processes on the host are untrusted.
+LogBridge 0.6.0 is an offline investigation tool for **one trusted operator on a private workstation**. Anyone who can run a client on the same loopback interface may be able to read records, obtain a CSRF token and change state, including parser activation. Use a dedicated VM if other users or processes on the host are untrusted.
 
 ## Run locally
 

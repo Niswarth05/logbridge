@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "logbridge"
-version = "0.6.0.dev0"
+version = "0.6.0"
 description = "An offline-first, vendor-agnostic security log pre-processing framework."
 readme = "README.md"
 license = "Apache-2.0"
@@ -22,7 +22,7 @@ classifiers = [
 
 [project.urls]
 Repository = "https://github.com/Niswarth05/logbridge"
-Documentation = "https://github.com/Niswarth05/logbridge/blob/v0.5.0/docs/quickstart.md"
+Documentation = "https://github.com/Niswarth05/logbridge/blob/v0.6.0/docs/quickstart.md"
 Changelog = "https://github.com/Niswarth05/logbridge/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]

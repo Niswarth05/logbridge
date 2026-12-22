@@ -1,10 +1,10 @@
 # LogBridge
 
-**Offline security log normalization and parser review** · Python 3.11+ · Development `0.6.0.dev0` · [Release v0.5.0](https://github.com/Niswarth05/logbridge/releases/tag/v0.5.0)
+**Offline security log normalization and parser review** · Python 3.11+ · [Release v0.6.0](https://github.com/Niswarth05/logbridge/releases/tag/v0.6.0)
 
 LogBridge turns supported firewall, authentication and HTTP logs into searchable JSON events. It keeps the original text alongside normalized fields so an analyst can check how each event was interpreted. The CLI runs on the Python standard library. The optional local dashboard adds investigation, file import and Parser Studio.
 
-[Quickstart](docs/quickstart.md) · [Five-minute demo](docs/demo.md) · [Screenshot tour](docs/screenshots.md) · [Architecture](docs/architecture.md) · [0.6.0 readiness](docs/release-readiness-0.6.0.md) · [Draft release notes](docs/release-notes-0.6.0.md)
+[Quickstart](docs/quickstart.md) · [Five-minute demo](docs/demo.md) · [Screenshot tour](docs/screenshots.md) · [Architecture](docs/architecture.md) · [0.6.0 readiness](docs/release-readiness-0.6.0.md) · [Release notes](docs/release-notes-0.6.0.md)
 
 ![LogBridge overview with event counts, HTTP status distribution and recent synthetic events](docs/assets/screenshots/overview.webp)
 
@@ -18,6 +18,10 @@ A firewall verdict, a failed login and an HTTP response can describe the same in
 | Investigate | Filter events in SQLite, inspect the original record, verify SHA-256 and trace browser, transport or reprocessing provenance. |
 | Discover | Optionally retain bounded samples that no parser recognizes. Compare field structure, types, duplicate counts and conflicting evidence. |
 | Extend | Review mappings, generate a declarative JSON definition, test it, approve an inactive version and explicitly activate or roll it back. |
+
+## New in v0.6.0
+
+Check a parser against [independently labeled records](docs/semantic-validation.md) in the CLI or Parser Studio. The review shows expected and actual values side by side. A mismatch blocks registration. When all labeled port pairs are equal, Studio flags the direction as unresolved and requires a separate risk acknowledgement.
 
 ## Run the dashboard
 
@@ -143,7 +147,7 @@ make lint
 
 See [Contributing](CONTRIBUTING.md) for parser tests, fixtures and offline browser checks. Both the CLI and Parser Studio support independent semantic checks. Real UFW validation and longer collection trials remain open. Authentication, encrypted transport and storage protection need separate design.
 
-[Changelog](CHANGELOG.md) · [Release notes](docs/release-notes.md) · [Third-party notices](src/logbridge/swagger_ui/VENDOR.md)
+[Changelog](CHANGELOG.md) · [Release notes](docs/release-notes-0.6.0.md) · [Third-party notices](src/logbridge/swagger_ui/VENDOR.md)
 
 ## License
 
