@@ -2,6 +2,7 @@
 
 ## 0.6.0.dev0 — Unreleased
 
+- Endpoint review now checks whether independent labels can distinguish source and destination addresses and ports across the complete sample set. Indistinguishable roles give a partial result, CLI exit 3 and a separate risk acknowledgement in Studio. Existing approvals retain their original assessments. See the [unchanged-cohort replay](docs/release-readiness-0.6.0.md#endpoint-evidence-replay).
 - Added [independent semantic validation](docs/semantic-validation.md) for local declarative parsers. The CLI compares hand-labeled records against normalized events and returns field-level decisions, coverage counts and explicit incomplete results. Existing parser definitions remain compatible.
 - Integrated independent comparisons into Parser Studio. New registrations rerun the checks on the server, block semantic failures and require explicit acknowledgement when evidence is incomplete. Approval summaries retain coverage, digests and risk decisions. Historical approvals remain valid.
 - Added a synthetic benchmark for eight semantic faults and incomplete evidence, including reversed endpoints that pass structural tests.

@@ -1,8 +1,34 @@
 # LogBridge v0.6.0 readiness
 
-**22 December 2026 · Stage 8C · 0.6.0.dev0 · baseline 27b837d**
+**22 December 2026 · Stage 8D · 0.6.0.dev0 · baseline f48bd00**
 
 **GO for release approval.** No unresolved blocker in the tested local workflows. This is a development checkpoint. Before publishing, obtain approval, update the version and package documentation link, then rebuild and verify the actual release artifacts. See the [draft notes](release-notes-0.6.0.md).
+
+## Endpoint evidence replay
+
+Stage 8D repeated the frozen Stage 8C evaluation on both interpreters. The cohort manifest, control and fault labels, candidates, record counts, comparison counts, mismatches and parse errors matched the baseline. Only two decisions changed. On the same five equal-port UCI records, the correct and reversed definitions both moved from passed to partially assessed. Each still compared ten values with zero mismatches. Neither can establish port direction.
+
+| Real and laboratory records, excluding the separate Elastic example | Stage 8C | Stage 8D |
+|---|---:|---:|
+| Faults detected | 6/9 (66.7%) | 6/9 (66.7%) |
+| False passes on faulty trials | 1 | 0 |
+| False positives on controls | 0/7 | 0/7 |
+| Inconclusive trials (faulty / control) | 4 (2 / 2) | 6 (3 / 3) |
+| Missed faults including abstentions | 3 | 3 |
+| Decision coverage | 12/16 (75%) | 10/16 (62.5%) |
+| Compared fields | 50,406/56,778 (88.8%) | 50,406/56,778 (88.8%) |
+
+The safeguard removed a false assurance. It cannot identify which candidate is wrong using equal values alone. The entire UCI cohort still detects the reversal, including 3,279 failures and five equal-value matches. The [direction check](semantic-validation.md#endpoint-direction) uses jointly labeled examples across batch boundaries. A remaining mismatch always blocks new approval.
+
+Including Elastic, decisions fell from 13/17 to 11/17 with 80,346/86,718 comparisons. The separate synthetic benchmark was byte-identical to Stage 8C on both interpreters (8/10 faults detected, zero false passes, zero false positives, four inconclusive trials and 12/16 decisions).
+
+### Stage 8D checks
+
+Both CPython 3.13.15 and 3.14.10 passed 885 tests each, up from 869. Ruff lint and formatting passed. The 67 mapping checks and 48 focused historical and registry checks passed. Eight real-data regression reports matched Stage 8C after excluding engine identity and timing or memory counters.
+
+A database created with `f48bd00` included an approved equal-address parser that previously passed. Exact retry preserved its original pass, acknowledgement state, active definition, event provenance and three verified digests. The Stage 8A database also replayed successfully. Both database files remained byte-identical.
+
+The following sections preserve Stage 8C measurements against `27b837d`, including packaging and performance. Use the table above for current assessment outcomes. The [reproduction commands](#reproduction) run the evaluator from the selected checkout.
 
 ## External records
 

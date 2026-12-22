@@ -66,6 +66,10 @@ The second draft reversed the source and destination. The two mismatches block a
 
 [![Two endpoint mismatches and blocked approval](assets/screenshots/semantic-reversed.webp)](assets/screenshots/semantic-reversed.webp)
 
+The port values below both equal 80. All five values match, but reversing the ports would produce the same result. Only the ports are marked partial. Approval requires risk acknowledgement.
+
+[![Equal ports leave direction unresolved](assets/screenshots/semantic-equal-ports.webp)](assets/screenshots/semantic-equal-ports.webp)
+
 ## Parser approval
 
 Only one of five fields was assessed here. Registration requires a separate acknowledgement of that risk.

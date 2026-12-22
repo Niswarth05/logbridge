@@ -45,11 +45,22 @@ The author defines the assessment scope in `fields`. Every listed field counts o
 | `category`, `event_type`, `source_type` | Required nonempty text if asserted. These three fields cannot be null. |
 | `original_timestamp`, `network_protocol`, `action`, `outcome`, `input_interface`, `output_interface`, `username`, `auth_method`, `http_method`, `request_target`, `http_version`, `referer`, `user_agent` | Exact, case-sensitive text. No implicit semantic aliases or trimming. |
 
+## Endpoint direction
+
+For each declared pair (`source_ip` and `destination_ip`, `source_port` and `destination_port`), the evaluator looks for at least one record with both roles labeled and different expected values. It uses the entire expectation file, or every batch in the same evaluation cohort. Address labels are canonicalized first. Port zero is a value.
+
+For example, 53 → 53 and 443 → 443 are two different records, but reversing either gives identical output. Add a record such as 51234 → 443 with independently known roles. The additional example can establish port direction. It provides no evidence about IP direction.
+
+- A label omitted from an expected object stays unassessed. Two values on different records cannot form a pair. Explicit `null` asserts absence, so one known value opposite a known absence can expose a reversal. Two nulls cannot.
+- A scope declaring just one role checks that field alone. A pass on that scope makes no claim about the pair. When neither role has any labels the normal missing-evidence rules apply.
+- When a declared pair has labels but no contrast, matching fields for that pair become `partially_assessed`. The optional `direction_warnings` list names affected `fields` and supplies a corrective `message`. Other pairs and unrelated fields keep their individual results. A mismatch or labeled parse error always wins over a warning.
+- The comparison count still includes equal values. Even 100% comparison coverage can leave direction unresolved. The CLI prints the warning. Studio displays it during review and binds it to the review receipt and saves it in the approval summary. Prior approvals are left unchanged.
+
 ## Decisions and diagnostics
 
 | Exit | Status | Meaning |
 | ---: | --- | --- |
-| 0 | `passed` | All declared sample-field pairs were compared and matched. |
+| 0 | `passed` | All declared comparisons matched and no endpoint direction warning remains. |
 | 1 | `failed` | A field differed or a labeled record failed parsing. This takes precedence over gaps. |
 | 2 | Input error | Invalid arguments, definition or expectations. Read stderr for the diagnostic. |
 | 3 | `partially_assessed` | At least one comparison matched, with outstanding gaps and no failure. |
@@ -82,7 +93,7 @@ Try this separate synthetic observation with the [firewall walkthrough](studio.m
 
 With all six suggested assignments, expect six matches. Reverse the IP assignments and the structural checks can still pass while the two endpoint comparisons fail. Fix the assignments and test again. If the label itself is incorrect, verify the source independently before changing it.
 
-A structural failure or independent failure blocks approval. For partial or unassessed results, **Review and register** requires a separate semantic risk acknowledgement. This includes files containing only empty expectations. Acknowledging a warning or confirming approval alone cannot substitute for that decision.
+A structural failure or independent failure blocks approval. For partial or unassessed results, **Review and register** requires a separate semantic risk acknowledgement. This includes files containing only empty expectations and comparisons that leave endpoint direction unresolved. Acknowledging a warning or confirming approval alone cannot substitute for that decision.
 
 The server checks the uploaded byte snapshot. Editing a local file on disk does not update it. Select the revised file again. Reconfiguring or remapping clears the displayed results. Only aggregate evidence is saved on approval. Avoid copying sensitive values into notes. See the [receipt and retry contract](registry.md#local-api).
 
@@ -98,6 +109,6 @@ Run `python -m benchmarks.semantic_validation` from the checkout. The [case plan
 
 All eight fully labeled faults were detected. They covered reversed IPs, reversed ports, inverted actions, inverted login outcomes, upstream HTTP status, swapped protocols, wrong epoch units and an omitted destination IP. Across all ten faulty pairs, detection was 8/10 (80%). Counting abstentions as missed detections gives two false negatives. Neither received a pass. Zero of six correct pairs failed. Four correct pairs passed and two were inconclusive.
 
-Decision coverage was 12/16 (75%). Field coverage was 86/102 (84.3%). Sparse labels did not identify endpoint direction. Even full labels can miss a swap when the two observed values are identical. Choose different endpoints, multiple outcomes and representative boundary cases. These controlled results do not estimate accuracy on unseen production formats.
+Decision coverage was 12/16 (75%). Field coverage was 86/102 (84.3%). Sparse labels did not identify endpoint direction. Even full labels cannot distinguish a swap when every pair is identical. Choose different endpoints, multiple outcomes and representative boundary cases. These controlled results do not estimate accuracy on unseen production formats.
 
-The [external evaluation](release-readiness-0.6.0.md#external-records) reproduces this limit with five equal-port firewall records. Keep these outcomes separate from the synthetic benchmark.
+The [external evaluation](release-readiness-0.6.0.md#endpoint-evidence-replay) reproduces this limit with five equal-port firewall records. Keep these outcomes separate from the synthetic benchmark.

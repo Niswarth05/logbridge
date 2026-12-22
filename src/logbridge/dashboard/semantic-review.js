@@ -15,6 +15,7 @@ function coverage(report) {
 export function semanticEvidence(report) {
   if (!report) return [["Semantic review", "No assessment recorded · Historical approval"]];
   const rows = [["Semantic review", names[report.status] + " · " + coverage(report)]];
+  for (const warning of report.direction_warnings ?? []) rows.push(["Endpoint direction", warning.message]);
   if (report.expectation_sha256) rows.push(["Expectations SHA-256", node("code", "", report.expectation_sha256)]);
   if (report.risk_acknowledged) rows.push(["Semantic risk", "Acknowledged at approval"]);
   return rows;
@@ -47,10 +48,13 @@ export function semanticResults(report) {
   const notes = {
     passed: "All declared fields match. Evidence covers only the supplied examples.",
     failed: "Approval blocked. Check the source specification and correct mismatches or rejected records before retesting.",
-    partially_assessed: "Some labels are missing. Add evidence or acknowledge the remaining risk at approval.",
+    partially_assessed: "Evidence is incomplete. Add evidence or acknowledge the remaining risk at approval.",
     unassessed: "No fields were independently checked. Supply labels or acknowledge this risk at approval.",
   };
   section.append(node("p", "draft-caption", notes[report.status]));
+  for (const warning of report.direction_warnings ?? []) {
+    section.append(node("p", "draft-caption", warning.message));
+  }
   if (!report.samples.length) return section;
 
   const label = node("label", "semantic-sample", "Labeled sample");

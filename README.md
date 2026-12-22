@@ -83,7 +83,7 @@ logbridge parser validate-semantics "$lab/correct.json" "$lab/endpoints.json"
 logbridge parser validate-semantics "$lab/reversed.json" "$lab/endpoints.json" --json
 ```
 
-The first command passes six checks. The deliberately reversed definition fails four checks and exits 1. Incomplete evidence exits 3 when no failure is found. A pass covers only the fields and records in scope.
+The first command passes six checks. The deliberately reversed definition fails four checks and exits 1. Incomplete evidence exits 3 when no failure is found. For [endpoint direction](docs/semantic-validation.md#endpoint-direction), label both roles on the same record and include a distinct pair for each of IP addresses and ports. Equal values alone give a partial assessment. A pass covers only the fields and records in scope.
 
 ### Use a local definition
 
@@ -118,7 +118,7 @@ flowchart LR
 ## Evaluation
 
 - The [maintenance replay](docs/evaluation/real-world-evaluation.md#openssh-maintenance-replay) matched 4,615 of 4,615 **in-scope** SSH and combined HTTP records, up from 4,614 in v0.5.0. The other 16,029 records in the main corpus were outside those grammars.
-- [Independent validation](docs/release-readiness-0.6.0.md#external-records) detected six of nine deliberately faulty trials on external records. Five equal-port records hid a swap in one trial. In two others the labels omitted the affected fields. Choose examples with distinct endpoints and label both sides.
+- [Independent validation](docs/release-readiness-0.6.0.md#endpoint-evidence-replay) detected six of nine deliberately faulty trials on external records. Three remained inconclusive. On the five equal-port records, both correct and swapped mappings now receive partial assessments. No faulty trial passed.
 - [Native columns](docs/evaluation/native-columns.md) required human review. In [three small mapping probes](docs/evaluation/semantic-mapping.md), confirmed labels supported 10 correct suggestions across 31 positions. Removing the labels produced none. [Structural comparison](docs/evaluation/structural-groups.md) reduced mixed-template groups but left some collisions.
 
 ### Measure local performance

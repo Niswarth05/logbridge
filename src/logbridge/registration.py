@@ -131,7 +131,15 @@ def _assess(draft: GeneratedParser, payload: bytes | None) -> tuple[dict, list]:
         else None,
         **{
             k: report[k]
-            for k in ("status", "total", "compared", "mismatches", "parse_errors")
+            for k in (
+                "status",
+                "total",
+                "compared",
+                "mismatches",
+                "parse_errors",
+                "direction_warnings",
+            )
+            if k in report
         },
     }, report["samples"]
 

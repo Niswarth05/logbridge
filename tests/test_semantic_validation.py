@@ -4,6 +4,7 @@ import json
 import subprocess
 import sys
 from dataclasses import replace
+from ipaddress import ip_address
 
 import pytest
 from benchmarks.semantic_validation import LAB, run
@@ -365,3 +366,139 @@ def test_duplicate_ids_records_and_symlinks(tmp_path):
     path.write_bytes(b" " * (MAX_BYTES + 1))
     with pytest.raises(ValueError, match="limit"):
         load_expectations(path)
+
+
+@pytest.mark.parametrize("address", ["192.0.2.1", "2001:0db8:0:0:0:0:0:1"])
+def test_direction_is_per_pair_and_uses_canonical_labels(address):
+    ip = "2001:db8::1" if ":" in address else address
+    expected = dict(
+        source_ip=address,
+        destination_ip=ip,
+        source_port=0,
+        destination_port=443,
+        action="block",
+    )
+    report = validate_samples(
+        lambda raw: event(
+            raw,
+            source_ip=ip_address(ip),
+            destination_ip=ip_address(ip),
+            source_port=0,
+            destination_port=443,
+            action="block",
+        ),
+        labels(document(expected)),
+    )
+    assert report["status"] == "partially_assessed"
+    assert report["compared"] == report["total"] == 5 and report["mismatches"] == 0
+    assert [w["fields"] for w in report["direction_warnings"]] == [
+        ["source_ip", "destination_ip"]
+    ]
+    row = report["samples"][0]
+    assert row["status"] == "partially_assessed"
+    for name in expected:
+        assert row["fields"][name]["status"] == (
+            "partially_assessed" if name.endswith("_ip") else "passed"
+        )
+
+
+def test_missing_labels_cannot_supply_a_contrast_or_hide_mismatches():
+    expected = dict(source_port=53, destination_port=53, action="block")
+    doc = document(expected)
+    doc["samples"].append(
+        {"id": "two", "record": "second", "expected": {"source_port": 80}}
+    )
+
+    def parse(raw):
+        return (
+            event(raw, **expected)
+            if raw == "SYN"
+            else event(raw, source_port=80, destination_port=443)
+        )
+
+    report = validate_samples(parse, labels(doc))
+    assert report["status"] == "partially_assessed" and report["compared"] == 4
+    assert report["direction_warnings"][0]["fields"] == [
+        "source_port",
+        "destination_port",
+    ]
+    assert report["samples"][1]["fields"]["destination_port"] == {
+        "status": "unassessed"
+    }
+    doc["samples"][1]["expected"]["source_port"] = 81
+    failed = validate_samples(parse, labels(doc))
+    assert failed["status"] == "failed" and failed["mismatches"] == 1
+    assert failed["samples"][1]["fields"]["source_port"]["status"] == "failed"
+
+
+def test_explicit_absence_is_distinct_from_an_observed_port():
+    expected = {"source_port": 1234, "destination_port": None}
+    report = validate_samples(
+        lambda raw: event(raw, source_port=1234), labels(document(expected))
+    )
+    assert report["status"] == "passed" and not report.get("direction_warnings")
+
+
+def test_both_pairs_indistinguishable_and_wrong_action():
+    expected = dict(
+        source_port=53, destination_port=53, source_ip="::1", destination_ip="::1"
+    )
+    doc = document(dict(expected, action="block"))
+    report = validate_samples(
+        lambda raw: event(
+            raw,
+            source_ip=ip_address("::1"),
+            destination_ip=ip_address("::1"),
+            source_port=53,
+            destination_port=53,
+            action="allow",
+        ),
+        labels(doc),
+    )
+    assert report["status"] == "failed" and report["mismatches"] == 1
+    assert len(report["direction_warnings"]) == 2
+    assert report["samples"][0]["fields"]["action"]["status"] == "failed"
+
+
+@pytest.mark.parametrize("definition", ["correct.json", "reversed.json"])
+def test_cli_identical_addresses_need_distinct_labels(tmp_path, definition):
+    path = tmp_path / "identical.json"
+    path.write_text(
+        json.dumps(
+            document(
+                dict(
+                    source_ip="192.0.2.10", destination_ip="192.0.2.10", action="block"
+                ),
+                record="SYN-FW|192.0.2.10|192.0.2.10|DENY",
+            )
+        )
+    )
+    human = cli(tmp_path, definition, path)
+    result = cli(tmp_path, definition, path, "--json")
+    assert human.returncode == result.returncode == 3
+    warning = json.loads(result.stdout)["direction_warnings"][0]
+    assert warning["message"] in human.stdout
+    assert "different" in human.stdout and "SYN-FW" not in human.stdout
+
+
+def test_unpaired_labels_on_different_rows_do_not_establish_direction():
+    doc = document({"source_port": 443}, fields=["source_port", "destination_port"])
+    doc["samples"].append(
+        {"id": "two", "record": "second", "expected": {"destination_port": 80}}
+    )
+    report = validate_samples(
+        lambda raw: event(raw, source_port=443, destination_port=80), labels(doc)
+    )
+    assert report["status"] == "partially_assessed" and report["compared"] == 2
+    assert "never labeled together" in report["direction_warnings"][0]["message"]
+
+
+def test_equal_ports_do_not_hide_an_endpoint_mismatch():
+    doc = document({"source_port": 53, "destination_port": 53})
+    report = validate_samples(
+        lambda raw: event(raw, source_port=54, destination_port=53), labels(doc)
+    )
+    assert report["status"] == "failed" and report["mismatches"] == 1
+    fields = report["samples"][0]["fields"]
+    assert fields["source_port"]["status"] == "failed"
+    assert fields["destination_port"]["status"] == "partially_assessed"

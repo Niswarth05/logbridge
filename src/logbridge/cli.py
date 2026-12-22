@@ -363,6 +363,8 @@ def _print_validation(report: ValidationReport) -> None:
         f"{report['status']}: {report['compared']}/{report['total']} fields compared, "
         f"{report['mismatches']} mismatches, {report['parse_errors']} parse errors"
     )
+    for warning in report.get("direction_warnings", []):
+        print("  " + warning["message"])
     for sample in report["samples"]:
         print(f"{sample['id']}: {sample['status']}")
         if sample["parse_error"]:

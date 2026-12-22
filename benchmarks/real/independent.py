@@ -13,7 +13,7 @@ from logbridge.parsers.declarative import DeclarativeParser
 from logbridge.parsers.definition import parse_definition
 from logbridge.parsers.nginx import NginxParser
 from logbridge.parsers.ssh import SshParser
-from logbridge.semantic_validation import validate_samples
+from logbridge.semantic_validation import validate_batches
 
 from .acquire import verify
 from .corpus import FIREWALL, FLOW, SHOP, WEB, load, split
@@ -205,8 +205,7 @@ def score(group: str, variant: str, batches: tuple[Expectations, ...]) -> dict:
     parse = candidate(group, variant)
     counts = Counter()
     records = Counter()
-    for labels in batches:
-        result = validate_samples(parse, labels)
+    for result in validate_batches(parse, batches):
         records.update(sample["status"] for sample in result["samples"])
         for key in ("total", "compared", "mismatches", "parse_errors"):
             counts[key] += result[key]
@@ -215,7 +214,10 @@ def score(group: str, variant: str, batches: tuple[Expectations, ...]) -> dict:
         status = "failed"
     elif counts["compared"]:
         status = (
-            "passed" if counts["compared"] == counts["total"] else "partially_assessed"
+            "passed"
+            if counts["compared"] == counts["total"]
+            and not records["partially_assessed"]
+            else "partially_assessed"
         )
     return dict(
         group=group, variant=variant, status=status, records=dict(records), **counts

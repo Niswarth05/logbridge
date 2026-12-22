@@ -46,6 +46,11 @@ def check_semantic_review(driver, server, cli: Path, temp: Path, shots: Path):
         return path
 
     full = labels("reviewed", expected)
+    equal = labels(
+        "equal-ports",
+        {**expected, "source_port": 80},
+        record.replace("SPT=50500", "SPT=80"),
+    )
     partial = labels("partial", {"action": "block"})
     rejected = labels("rejected", expected, "SYNTHETIC unknown test record")
 
@@ -142,6 +147,22 @@ def check_semantic_review(driver, server, cli: Path, temp: Path, shots: Path):
             ("1.2", {"ACTION": "-", "SHADOW": "action"}, "action", 1),
         ]:
             generate(version, changes)
+            if version == "1.1":
+                upload(equal, "Partial")
+                find(".semantic-results", "5 / 5 fields compared")
+                find(".semantic-results", "source_port and destination_port")
+                find(".semantic-results tr", "source_port").find_element(
+                    By.CSS_SELECTOR, ".badge-warning"
+                )
+                find(".semantic-results tr", "action").find_element(
+                    By.CSS_SELECTOR, ".badge-success"
+                )
+                assert post({}) == [422, "semantic_risk_required"]
+                capture("equal-ports")
+                click("Review and register")
+                find(".registry-review", "Direction is unverified")
+                find('input[name="acknowledge_semantic_risk"]')
+                click("Back to tests")
             upload(full, "Failed")
             find(".semantic-results", f"{errors} mismatches")
             find(".semantic-results tr", field).find_element(
@@ -217,5 +238,5 @@ def check_semantic_review(driver, server, cli: Path, temp: Path, shots: Path):
         find(".draft-status", "samples changed")
         leave()
     print(
-        "Independent review: swaps, decoy action, rejected record, risk gates, approval, forgery and stale samples verified."
+        "Independent review: equal ports, swaps, decoy action, rejected record, risk gates, approval, forgery and stale samples verified."
     )

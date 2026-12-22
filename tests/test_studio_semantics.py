@@ -310,3 +310,31 @@ def test_concurrent_semantic_approval_and_expiry(studio, monkeypatch):
     assert responses[0].status_code == 409
     assert sorted(r.json()["replayed"] for r in responses[1:]) == [False, True]
     assert len(client.get(BASE + "/demo/1.0.0").json()["history"]) == 2
+
+
+def test_indistinguishable_addresses_require_review_and_preserve_audit(studio):
+    client, db = studio
+    before = snapshot(db)
+    payload = labels(
+        {**EXPECTED, "destination_ip": "192.0.2.45"},
+        RECORD.replace("198.51.100.8", "192.0.2.45"),
+    )
+    path, _, body, result = review(client, payload)
+    semantic = result["semantic"]
+    assert semantic["status"] == "partially_assessed"
+    assert semantic["compared"] == semantic["total"] == 3
+    assert semantic["samples"][0]["fields"]["action"]["status"] == "passed"
+    warnings = semantic["direction_warnings"]
+    assert warnings[0]["fields"] == ["source_ip", "destination_ip"]
+    data = approval(body, result)
+    assert (
+        client.post(path, json=data).json()["error"]["code"] == "semantic_risk_required"
+    )
+    assert (
+        client.post(path, json={**data, "acknowledge_semantic_risk": True}).status_code
+        == 200
+    )
+    saved = client.get(BASE + "/demo/1.0.0").json()["test_summary"]["semantic"]
+    assert saved["risk_acknowledged"] and saved["direction_warnings"] == warnings
+    assert "192.0.2.45" not in json.dumps(saved)
+    assert snapshot(db) == before
