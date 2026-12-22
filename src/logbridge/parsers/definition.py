@@ -1,14 +1,12 @@
 """Bounded loading and validation for versioned declarative parser definitions."""
 
-import json
-import os
 import re
-import stat
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
 
+from logbridge.json_input import decode_json, read_regular_file
 from logbridge.records import MAX_FIELDS as MAX_FIELDS
 from logbridge.records import MAX_RECORD_BYTES as MAX_RECORD_BYTES
 from logbridge.tabular import DELIMITERS, FLOW_TARGETS, valid_headers
@@ -111,41 +109,6 @@ class ParserDefinition:
 def valid_source_name(text: str) -> bool:
     """Return whether a declared source identifier has the supported syntax."""
     return _SOURCE_NAME.fullmatch(text) is not None
-
-
-def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
-    result: dict[str, object] = {}
-    for key, value in pairs:
-        if key in result:
-            raise DefinitionError("Definition contains a duplicate JSON key.")
-        result[key] = value
-    return result
-
-
-def _nonstandard_number(_text: str) -> object:
-    raise DefinitionError("Definition contains a nonstandard JSON number.")
-
-
-def _read_file(path: Path) -> bytes:
-    try:
-        if not stat.S_ISREG(path.lstat().st_mode):
-            raise DefinitionError(
-                "Definition must be a regular file, without a symlink."
-            )
-        # Where available, enforce both constraints at open time too, so replacing
-        # the path with a symlink or FIFO after lstat cannot redirect or hang a read.
-        flags = (
-            os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-        )
-        with os.fdopen(os.open(path, flags), "rb") as stream:
-            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
-                raise DefinitionError("Definition must be a regular file.")
-            payload = stream.read(MAX_DEFINITION_BYTES + 1)
-    except OSError as error:
-        raise DefinitionError("Cannot read the definition file.") from error
-    if len(payload) > MAX_DEFINITION_BYTES:
-        raise DefinitionError("Definition exceeds the 65536-byte limit.")
-    return payload
 
 
 def _object(
@@ -383,7 +346,11 @@ def _validate(value: object) -> ParserDefinition:
 
 def load_definition(path: Path) -> ParserDefinition:
     """Load a bounded regular file and validate its versioned JSON definition."""
-    return parse_definition(_read_file(path))
+    try:
+        payload = read_regular_file(path, MAX_DEFINITION_BYTES, "Definition")
+    except ValueError as error:
+        raise DefinitionError(str(error)) from error
+    return parse_definition(payload)
 
 
 def parse_definition(payload: bytes) -> ParserDefinition:
@@ -391,13 +358,7 @@ def parse_definition(payload: bytes) -> ParserDefinition:
     if len(payload) > MAX_DEFINITION_BYTES:
         raise DefinitionError("Definition exceeds the 65536-byte limit.")
     try:
-        value = json.loads(
-            payload.decode("utf-8"),
-            object_pairs_hook=_unique_object,
-            parse_constant=_nonstandard_number,
-        )
-    except DefinitionError:
-        raise
-    except (ValueError, RecursionError) as error:
-        raise DefinitionError("Definition must contain valid UTF-8 JSON.") from error
+        value = decode_json(payload, "Definition")
+    except ValueError as error:
+        raise DefinitionError(str(error)) from error
     return _validate(value)

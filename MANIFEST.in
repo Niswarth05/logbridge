@@ -19,6 +19,7 @@ include datasets/samples/declarative/gateway.txt
 include datasets/samples/native-columns.csv
 include datasets/samples/native-columns.tsv
 include datasets/samples/semantic-mapping.json
+recursive-include datasets/samples/semantic-validation *.json README.md
 include datasets/samples/structural-variants.txt
 include datasets/samples/unknown.txt
 global-exclude *.sqlite *.sqlite3 *.db *-journal *-wal *-shm *.py[cod]

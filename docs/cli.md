@@ -67,7 +67,9 @@ logbridge parse datasets/samples/declarative/auth.txt --parser auto --parser-dir
 logbridge search --db events.sqlite3 --parser lab-auth
 ```
 
-Validation prints the parser ID and revision. Testing prints ordinary event JSON Lines and sends record errors to stderr. It has no database option. Listing prints the installed built-ins and any definitions loaded from the supplied directory. Definition and selection errors exit with status 2, and record failures exit with status 1.
+Use `logbridge parser validate-semantics DEFINITION EXPECTATIONS [--json]` for a separate [comparison against independent labels](semantic-validation.md). It exits 0 for a complete match, 1 for a failure, 2 for invalid inputs and 3 for insufficient evidence.
+
+`parser validate` prints the parser ID and revision. Testing prints ordinary event JSON Lines and sends record errors to stderr. It has no database option. Listing prints the installed built-ins and any definitions loaded from the supplied directory. Definition and selection errors exit with status 2, and record failures exit with status 1.
 
 The collectors accept the same explicit directory. Choose a custom ID or use `auto` to check built-in and approved custom parsers together. [UDP and TCP collection](collection.md#collect-udp-syslog)
 

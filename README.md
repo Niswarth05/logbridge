@@ -1,6 +1,6 @@
 # LogBridge
 
-**Offline security log normalization and parser review** · Python 3.11+ · Development `0.5.1.dev0` · [Release v0.5.0](https://github.com/Niswarth05/logbridge/releases/tag/v0.5.0)
+**Offline security log normalization and parser review** · Python 3.11+ · Development `0.6.0.dev0` · [Release v0.5.0](https://github.com/Niswarth05/logbridge/releases/tag/v0.5.0)
 
 LogBridge turns supported firewall, authentication and HTTP logs into searchable JSON events. It keeps the original text alongside normalized fields so an analyst can check how each event was interpreted. The CLI runs on the Python standard library. The optional local dashboard adds investigation, file import and Parser Studio.
 
@@ -73,6 +73,18 @@ Use `--parser auto --retain-unknown --db PATH` on file or collector ingestion. O
 
 [Studio recipes](docs/studio.md) · [Mapping rules](docs/candidate-mapping.md) · [Generation](docs/parser-generation.md) · [Registry](docs/registry.md) · [Historical reprocessing](docs/reprocessing.md)
 
+### Check a parser against independent labels
+
+Write the expected fields from the source specification or a controlled event. Use the same labels for each candidate. The [semantic validator](docs/semantic-validation.md) runs offline without database access.
+
+```sh
+lab=datasets/samples/semantic-validation
+logbridge parser validate-semantics "$lab/correct.json" "$lab/endpoints.json"
+logbridge parser validate-semantics "$lab/reversed.json" "$lab/endpoints.json" --json
+```
+
+The first command passes six checks. The deliberately reversed definition fails four checks and exits 1. Incomplete evidence exits 3 when no failure is found. A pass covers only the fields and records in scope.
+
 ### Use a local definition
 
 Schema v1 supports literal detection and delimited or key-value extraction. Schema v2 supports reviewed CSV, TSV and pipe-separated columns. Directory definitions are an explicit CLI choice independent of the database registry.
@@ -128,7 +140,7 @@ make test
 make lint
 ```
 
-See [Contributing](CONTRIBUTING.md) for parser tests, fixtures and offline browser checks. Stage 8A will address independent semantic validation. Real UFW validation and longer collection trials remain open. Authentication, encrypted transport and storage protection need separate design.
+See [Contributing](CONTRIBUTING.md) for parser tests, fixtures and offline browser checks. Stage 8A provides independent CLI checks. Studio integration and approval policy remain planned for Stage 8B. Real UFW validation and longer collection trials remain open. Authentication, encrypted transport and storage protection need separate design.
 
 [Changelog](CHANGELOG.md) · [Release notes](docs/release-notes.md) · [Third-party notices](src/logbridge/swagger_ui/VENDOR.md)
 

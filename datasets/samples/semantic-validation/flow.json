@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "fields": ["source_port", "destination_port", "network_protocol", "normalized_timestamp"],
+  "samples": [
+    {"id": "web", "record": "SYN-FLOW|51300|443|6|1704067200",
+     "expected": {"source_port": 51300, "destination_port": 443, "network_protocol": "TCP", "normalized_timestamp": "2024-01-01T00:00:00Z"}},
+    {"id": "dns", "record": "SYN-FLOW|51000|53|17|1704153600",
+     "expected": {"source_port": 51000, "destination_port": 53, "network_protocol": "UDP", "normalized_timestamp": "2024-01-02T00:00:00Z"}}
+  ]
+}

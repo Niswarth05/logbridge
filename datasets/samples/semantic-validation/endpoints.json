@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "fields": ["source_ip", "destination_ip", "action"],
+  "samples": [
+    {"id": "deny", "record": "SYN-FW|192.0.2.10|198.51.100.1|DENY",
+     "expected": {"source_ip": "192.0.2.10", "destination_ip": "198.51.100.1", "action": "block"}},
+    {"id": "allow", "record": "SYN-FW|192.0.2.11|198.51.100.2|ALLOW",
+     "expected": {"source_ip": "192.0.2.11", "destination_ip": "198.51.100.2", "action": "allow"}}
+  ]
+}

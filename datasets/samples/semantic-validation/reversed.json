@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "parser_id": "synthetic-reversed",
+  "version": "1.0.0",
+  "name": "Deliberate endpoint error",
+  "description": "Negative test only. This synthetic parser swaps endpoint roles.",
+  "detect": {"prefix": "SYN-FW|"},
+  "extract": {"kind": "delimited", "delimiter": "|", "fields": ["marker", "client", "server", "verdict"]},
+  "event": {"category": "network", "event_type": "firewall", "source_type": "lab"},
+  "mappings": [
+    {"source": "server", "target": "source_ip", "type": "ip", "required": true},
+    {"source": "client", "target": "destination_ip", "type": "ip", "required": true},
+    {"source": "verdict", "target": "action", "type": "enum", "allowed": ["block", "allow"], "values": {"DENY": "block", "ALLOW": "allow"}}
+  ]
+}

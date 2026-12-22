@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from logbridge.cli import main
+from logbridge.expectations import load_expectations
 from logbridge.mapping_validation import Assignment
 from logbridge.parser_generation import GenerationError, ParserSettings, generate_parser
 from logbridge.parser_testing import run_parser_tests
@@ -16,6 +17,7 @@ from logbridge.parsers import ParseError
 from logbridge.parsers.declarative import DeclarativeParser
 from logbridge.parsers.definition import DefinitionError, parse_definition
 from logbridge.parsers.registry import PARSERS
+from logbridge.semantic_validation import validate_samples
 from logbridge.storage import verify_event
 from logbridge.unknown_queries import suggestions
 
@@ -399,6 +401,7 @@ def test_sample_tests_cannot_establish_endpoint_direction() -> None:
         "SYN-FW|192.0.2.10|198.51.100.1|DENY",
         "SYN-FW|192.0.2.11|198.51.100.2|ALLOW",
     )
+    labels = load_expectations(ROOT / "semantic-validation/endpoints.json")
     endpoints = ["source_ip", "destination_ip"]
     for roles in (endpoints, endpoints[::-1]):
         draft = build(page, [None, *roles, "action"])
@@ -408,3 +411,9 @@ def test_sample_tests_cannot_establish_endpoint_direction() -> None:
         preview = report["preview"]
         assert preview[roles[0]] == "192.0.2.10"
         assert preview[roles[1]] == "198.51.100.1"
+
+        independent = validate_samples(
+            DeclarativeParser(draft.definition).parse, labels
+        )
+        assert independent["status"] == ("passed" if roles == endpoints else "failed")
+        assert independent["mismatches"] == (0 if roles == endpoints else 4)

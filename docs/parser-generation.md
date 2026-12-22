@@ -25,7 +25,7 @@ Suppose a source specification defines the columns as marker, client IP, server 
 
 Both addresses pass IP validation. The [sample checker](../src/logbridge/parser_testing.py) reads the columns separately from the generated extractor, but uses the draft’s own positions and targets to compute expected values. Reversing the assignments reverses both the output and the expectation. Detection controls check overlap with other formats and cannot settle endpoint direction.
 
-Before approving, use a known event with distinct endpoints. Compare **Preview event** with the producer’s field definitions or a controlled observation. Leave uncertain roles unmapped. Independent semantic validation remains future work for Stage 8A.
+Before approving, use a known event with distinct endpoints. Compare **Preview event** with the producer’s field definitions or a controlled observation. Leave uncertain roles unmapped. After exporting the draft, run the [independent CLI check](semantic-validation.md) with separately authored labels. Studio does not run or enforce this check.
 
 ### Configure and review
 

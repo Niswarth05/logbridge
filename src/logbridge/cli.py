@@ -25,6 +25,7 @@ from logbridge.batching import (
 from logbridge.candidate_mapping import suggest_mappings
 from logbridge.collector import DEFAULT_HOST, DEFAULT_PORT, CollectorError, collect_udp
 from logbridge.event import Event
+from logbridge.expectations import load_expectations
 from logbridge.parsers import ParseError
 from logbridge.parsers.declarative import DeclarativeParser
 from logbridge.parsers.definition import DefinitionError
@@ -49,6 +50,7 @@ from logbridge.registry_storage import (
 from logbridge.reprocessing import ReprocessingService
 from logbridge.reprocessing_storage import batch_detail, list_batches
 from logbridge.search import EventQuery, count_events, search_events
+from logbridge.semantic_validation import ValidationReport, validate_samples
 from logbridge.storage import (
     insert_events,
     load_event,
@@ -355,6 +357,27 @@ def _list_parsers(registry: ParserRegistry) -> int:
     return 0
 
 
+def _print_validation(report: ValidationReport) -> None:
+    """Show deterministic, terminal-safe comparisons without source records."""
+    print(
+        f"{report['status']}: {report['compared']}/{report['total']} fields compared, "
+        f"{report['mismatches']} mismatches, {report['parse_errors']} parse errors"
+    )
+    for sample in report["samples"]:
+        print(f"{sample['id']}: {sample['status']}")
+        if sample["parse_error"]:
+            print("  Parser rejected the record. Check detection and required fields.")
+        for name, result in sample["fields"].items():
+            if "expected" not in result:
+                print(f"  {name}: unassessed (no label)")
+                continue
+            expected = json.dumps(result["expected"])
+            actual = json.dumps(result["actual"]) if "actual" in result else "no event"
+            print(
+                f"  {name}: {result['status']} (expected {expected}, actual {actual})"
+            )
+
+
 def _parser_action(args: argparse.Namespace, command: argparse.ArgumentParser) -> int:
     try:
         if args.action == "list":
@@ -362,6 +385,19 @@ def _parser_action(args: argparse.Namespace, command: argparse.ArgumentParser) -
         definition = load_custom_definition(args.definition, _PARSERS)
     except (DefinitionError, OSError) as error:
         command.error(_display(str(error)))
+    if args.action == "validate-semantics":
+        try:
+            labels = load_expectations(args.expectations)
+        except ValueError as error:
+            command.error(_display(str(error)))
+        report = validate_samples(DeclarativeParser(definition).parse, labels)
+        if args.json:
+            print(json.dumps(report, sort_keys=True))
+        else:
+            _print_validation(report)
+        return {"passed": 0, "failed": 1, "partially_assessed": 3, "unassessed": 3}[
+            report["status"]
+        ]
     if args.action == "test":
         return _parse_file(args.file, DeclarativeParser(definition).parse)
     print(
@@ -751,6 +787,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser_test.add_argument("definition", type=Path)
     parser_test.add_argument("file", type=Path)
+    semantic = parser_actions.add_parser(
+        "validate-semantics",
+        help="compare parser output with independently labeled samples",
+    )
+    semantic.add_argument("definition", type=Path)
+    semantic.add_argument("expectations", type=Path)
+    semantic.add_argument(
+        "--json", action="store_true", help="print a deterministic JSON report"
+    )
     parser_list = parser_actions.add_parser(
         "list", help="list available parser IDs and versions"
     )

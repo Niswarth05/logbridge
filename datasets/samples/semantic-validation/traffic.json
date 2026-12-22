@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "parser_id": "synthetic-flow",
+  "version": "1.0.0",
+  "name": "Synthetic flow",
+  "description": "Controlled flow records for independent validation.",
+  "detect": {"prefix": "SYN-FLOW|"},
+  "extract": {"kind": "delimited", "delimiter": "|", "fields": ["marker", "client", "server", "proto", "time"]},
+  "event": {"category": "network", "event_type": "connection", "source_type": "lab"},
+  "mappings": [
+    {"source": "client", "target": "source_port", "type": "port"},
+    {"source": "server", "target": "destination_port", "type": "port"},
+    {"source": "proto", "target": "network_protocol", "type": "string", "values": {"6": "TCP", "17": "UDP"}},
+    {"source": "time", "target": "timestamp", "type": "unix_seconds"}
+  ]
+}
