@@ -63,7 +63,7 @@ _COMMON_HEADERS = {
 _DASHBOARD_FILES = frozenset(
     """
     activation.js app.js columns.js events.js imports.css imports.js investigate.js
-    mapping-editor.js parser-draft.js registry.js reprocessing.js sources.css
+    mapping-editor.js parser-draft.js registry.js reprocessing.js semantic-review.js sources.css
     sources.js studio-ui.js studio.css studio.js styles.css ui.js
 """.split()
 )

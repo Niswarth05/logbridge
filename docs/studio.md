@@ -165,7 +165,7 @@ Expect three parsed firewall records from two distinct bodies. **Preview event**
 
 ### Approve and inspect a parser version
 
-After the firewall tests pass, select **Review and register**. Check the identity, event classification, detection literals, mappings, sample results, unrelated controls and SHA-256. Expand **Full definition and value mappings** to check every conversion. Only approve a rule you understand. Acknowledge any warnings separately. Keep secrets and sample records out of the optional notes.
+Choose the [independent firewall example](semantic-validation.md#parser-studio) and compare the client and server fields. After both checks pass, select **Review and register**. If labels are incomplete or unavailable, review the coverage gap and explicitly accept the risk to proceed. A failed comparison blocks approval. Check the identity, event classification, detection literals, mappings, sample results, unrelated controls and SHA-256. Expand **Full definition and value mappings** to check every conversion. Only approve a rule you understand. Acknowledge any warnings separately. Keep secrets and sample records out of the optional notes.
 
 Check the approval box and choose **Approve and register**. LogBridge repeats the checks and saves the exact definition, approval and history together in the selected SQLite database. A restart preserves the registration. If a review expires after 15 minutes or the server restarts before approval, test again. If the samples changed, refresh the group and review the new evidence.
 

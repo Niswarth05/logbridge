@@ -84,6 +84,7 @@ def check_columns(driver, server, cli: Path, temp: Path, shots: Path):
             assert event["network_protocol"] in ("TCP", "UDP")
             capture(suffix + "-preview")
             click("Review and register")
+            find('input[name="acknowledge_semantic_risk"]').click()
             find('input[name="approved"]').click()
             click("Approve and register")
             find("main h2", "Parser registered")

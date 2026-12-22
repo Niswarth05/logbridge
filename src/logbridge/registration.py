@@ -9,10 +9,13 @@ from contextlib import closing
 from dataclasses import asdict, dataclass
 from hashlib import sha256
 from pathlib import Path
+from threading import Lock
 
+from logbridge.expectations import parse_expectations
 from logbridge.mapping_validation import Assignment
 from logbridge.parser_generation import GeneratedParser, ParserSettings, generate_parser
 from logbridge.parser_testing import run_parser_tests
+from logbridge.parsers.declarative import DeclarativeParser
 from logbridge.registry_storage import (
     RegistryError,
     detection_conflicts,
@@ -21,6 +24,7 @@ from logbridge.registry_storage import (
     legacy_registry,
     upgrade_registry,
 )
+from logbridge.semantic_validation import validate_samples
 from logbridge.storage import connect_read_only
 from logbridge.unknown_queries import load_draft_snapshot
 
@@ -103,31 +107,98 @@ def _summary(draft: GeneratedParser, results: dict) -> dict:
     return summary
 
 
+def _assess(draft: GeneratedParser, payload: bytes | None) -> tuple[dict, list]:
+    """Keep comparisons transient. Only aggregate evidence enters the signed summary."""
+    if payload is None:
+        report = dict(
+            status="unassessed",
+            total=0,
+            compared=0,
+            mismatches=0,
+            parse_errors=0,
+            samples=[],
+        )
+    else:
+        try:
+            labels = parse_expectations(payload)
+        except ValueError as error:
+            raise RegistryError("invalid_expectations", str(error), 422) from error
+        report = validate_samples(DeclarativeParser(draft.definition).parse, labels)
+    return {
+        "definition_sha256": draft.digest,
+        "expectation_sha256": sha256(payload).hexdigest()
+        if payload is not None
+        else None,
+        **{
+            k: report[k]
+            for k in ("status", "total", "compared", "mismatches", "parse_errors")
+        },
+    }, report["samples"]
+
+
+@dataclass(frozen=True, slots=True)
+class _Receipt:
+    token: str | None
+    issued: int
+    labeled: bool
+    failed: bool
+
+
 class RegistrationService:
     """A passing test authorizes one review for 15 minutes on this server."""
 
     def __init__(self, path: Path):
         self.path = path
         self._key = secrets.token_bytes(32)
+        # A newer test (even a failed one) supersedes older receipts for these bytes.
+        self._latest: dict[str, _Receipt] = {}
+        self._lock = Lock()
 
     def _sign(self, nonce: str, review: Review, evidence: str, summary: dict) -> str:
         material = _hash([nonce, _review_data(review), evidence, summary])
         return hmac.digest(self._key, material.encode(), "sha256").hex()
 
-    def test(self, review: Review, preview_index: int | None = None) -> dict:
+    def test(
+        self,
+        review: Review,
+        preview_index: int | None = None,
+        *,
+        expectations: bytes | None = None,
+    ) -> dict:
         """Test in a read snapshot and bind a receipt to all reviewed evidence."""
         with closing(connect_read_only(self.path)) as db:
             db.row_factory = sqlite3.Row
             db.execute("BEGIN")
             draft, result, evidence = _evaluate(db, review, preview_index)
         summary = _summary(draft, result)
-        if result["passed"]:
-            nonce = f"{int(time.time())}.{secrets.token_hex(16)}"
-            result["review_token"] = (
-                nonce + "." + self._sign(nonce, review, evidence, summary)
+        semantic, samples = _assess(draft, expectations)
+        summary["semantic"] = semantic
+        with self._lock:
+            now = int(time.time())
+            previous = self._latest.pop(draft.digest, None)
+            if previous and 0 <= now - previous.issued <= 900:
+                if (previous.labeled and expectations is None) or (
+                    previous.failed
+                    and semantic["status"] in ("partially_assessed", "unassessed")
+                ):
+                    self._latest[draft.digest] = previous
+                    raise RegistryError(
+                        "expectations_required",
+                        "This definition has a recent independent review. Supply the labels again or revise the definition. A failed review requires a passing retest.",
+                    )
+            token = None
+            if result["passed"] and semantic["status"] != "failed":
+                nonce = f"{now}.{secrets.token_hex(16)}"
+                token = nonce + "." + self._sign(nonce, review, evidence, summary)
+                result["review_token"] = token
+            if len(self._latest) >= 256:
+                del self._latest[next(iter(self._latest))]
+            self._latest[draft.digest] = _Receipt(
+                token, now, expectations is not None, semantic["status"] == "failed"
             )
         return {
             **result,
+            "semantic": {**semantic, "samples": samples},
             "group_id": review.group_id,
             "revision": review.revision,
             "warnings": draft.warnings,
@@ -143,6 +214,8 @@ class RegistrationService:
         approved: bool,
         acknowledge_warnings: bool,
         notes: str = "",
+        expectations: bytes | None = None,
+        acknowledge_semantic_risk: bool = False,
     ) -> dict:
         """Rebuild, retest and commit under one writer lock, or roll everything back."""
         if approved is not True:
@@ -154,9 +227,18 @@ class RegistrationService:
                 "invalid_notes", "Use up to 1,000 printable characters for notes.", 422
             )
         key = (review.settings.parser_id, review.settings.version)
-        fingerprint = _hash(
-            [_review_data(review), review_token, acknowledge_warnings, notes]
-        )
+        # Preserve exact pre-8B retry hashes for already committed versions.
+        request = [_review_data(review), review_token, acknowledge_warnings, notes]
+        if expectations is not None or acknowledge_semantic_risk:
+            request.extend(
+                [
+                    sha256(expectations).hexdigest()
+                    if expectations is not None
+                    else None,
+                    acknowledge_semantic_risk,
+                ]
+            )
+        fingerprint = _hash(request)
         uri = self.path.absolute().as_uri() + "?mode=rw"
         with closing(sqlite3.connect(uri, uri=True)) as db, db:
             db.row_factory = sqlite3.Row
@@ -181,6 +263,13 @@ class RegistrationService:
                     "Required tests failed. Review the draft and retest.",
                 )
             summary = _summary(draft, result)
+            semantic, _ = _assess(draft, expectations)
+            if semantic["status"] == "failed":
+                raise RegistryError(
+                    "semantic_failed",
+                    "Independent validation failed. Correct mismatches and parse errors before approval.",
+                )
+            summary["semantic"] = semantic
             nonce, _, signature = review_token.rpartition(".")
             issued = nonce.partition(".")[0]
             if not (
@@ -203,13 +292,31 @@ class RegistrationService:
                     "Acknowledge the validation warnings before approving.",
                     422,
                 )
-            if migrate:
-                upgrade_registry(db)
-            saved = insert_registration(
-                db, draft, summary, notes, acknowledge_warnings, fingerprint
-            )
-            if migrate and db.execute("PRAGMA foreign_key_check").fetchone():
+            needs_risk = semantic["status"] != "passed"
+            if needs_risk and acknowledge_semantic_risk is not True:
                 raise RegistryError(
-                    "invalid_registry", "Registry references failed migration checks."
+                    "semantic_risk_required",
+                    "Acknowledge incomplete independent evidence before approval.",
+                    422,
                 )
+            semantic["risk_acknowledged"] = needs_risk
+            # Serialize the last receipt check through commit against concurrent retests.
+            with self._lock:
+                latest = self._latest.get(draft.digest)
+                if not latest or latest.token != review_token:
+                    raise RegistryError(
+                        "invalid_review",
+                        "Review superseded. Retest with the current expectations.",
+                    )
+                if migrate:
+                    upgrade_registry(db)
+                saved = insert_registration(
+                    db, draft, summary, notes, acknowledge_warnings, fingerprint
+                )
+                if migrate and db.execute("PRAGMA foreign_key_check").fetchone():
+                    raise RegistryError(
+                        "invalid_registry",
+                        "Registry references failed migration checks.",
+                    )
+                db.commit()
             return {**saved, "replayed": False}

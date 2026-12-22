@@ -1,5 +1,7 @@
 """Discovery and explicit approval routes. Record text requires an explicit sample or preview request."""
 
+import base64
+import binascii
 import json
 from pathlib import Path
 from typing import Annotated, TypeVar
@@ -10,6 +12,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
+from logbridge.expectations import MAX_BYTES
 from logbridge.import_api import (
     _media_type,
     _read_body,
@@ -121,7 +124,25 @@ class _Generate(_Draft):
         )
 
 
+_DRAFT_LIMIT = 16 * 1024
+_ENCODED_LIMIT = 4 * ((MAX_BYTES + 2) // 3)
+
+
 class _Reviewed(_Generate):
+    expectations_base64: str | None = Field(default=None, max_length=_ENCODED_LIMIT)
+
+    def expectations(self) -> bytes | None:
+        if self.expectations_base64 is None:
+            return None
+        try:
+            return base64.b64decode(self.expectations_base64, validate=True)
+        except (ValueError, binascii.Error):
+            raise ImportFailure(
+                422,
+                "invalid_expectations",
+                "Supply an unmodified UTF-8 expectation file.",
+            ) from None
+
     definition_sha256: str = Field(pattern="^[0-9a-f]{64}$")
 
     def review(self, group_id: str) -> Review:
@@ -137,6 +158,7 @@ class _Reviewed(_Generate):
 class _Register(_Reviewed):
     approved: bool
     acknowledge_warnings: bool = False
+    acknowledge_semantic_risk: bool = False
     notes: str = Field(default="", max_length=1000)
     review_token: str = Field(pattern="^[0-9]{10}\\.[0-9a-f]{32}\\.[0-9a-f]{64}$")
 
@@ -219,14 +241,26 @@ def unknown_routes(database: Path, token: str, upload_limit: int) -> APIRouter:
             raise ImportFailure(
                 415, "unsupported_media_type", "Send a JSON mapping draft."
             )
-        body = await _read_body(request, min(16 * 1024, upload_limit))
+        limit = _DRAFT_LIMIT + (_ENCODED_LIMIT if issubclass(model, _Reviewed) else 0)
+        body = await _read_body(request, min(limit, upload_limit))
         try:
             if request.query_params:
                 raise ValueError
             draft = model.model_validate(
                 json.loads(body.decode("utf-8"), object_pairs_hook=unique_keys)
             )
+            if len(body) > _DRAFT_LIMIT and (
+                not isinstance(draft, _Reviewed)
+                or len(body) - len(draft.expectations_base64 or "") > _DRAFT_LIMIT
+            ):
+                raise ValueError
         except (ValueError, RecursionError):
+            if len(body) > _DRAFT_LIMIT:
+                raise ImportFailure(
+                    413,
+                    "review_limit",
+                    "Limit the draft to 16 KiB and expectations to 256 KiB.",
+                ) from None
             raise ImportFailure(
                 422,
                 "invalid_parameters",
@@ -297,9 +331,15 @@ def unknown_routes(database: Path, token: str, upload_limit: int) -> APIRouter:
                     approved=draft.approved,
                     acknowledge_warnings=draft.acknowledge_warnings,
                     notes=draft.notes,
+                    expectations=draft.expectations(),
+                    acknowledge_semantic_risk=draft.acknowledge_semantic_risk,
                 )
             elif isinstance(draft, _Test):
-                result = registrations.test(draft.review(group_id), draft.preview_index)
+                result = registrations.test(
+                    draft.review(group_id),
+                    draft.preview_index,
+                    expectations=draft.expectations(),
+                )
             else:
                 result = generate_definition(group_id, draft)
         except GenerationError as error:
@@ -316,7 +356,12 @@ def unknown_routes(database: Path, token: str, upload_limit: int) -> APIRouter:
         except (InvalidDraft, DefinitionError) as error:
             raise ImportFailure(422, "invalid_definition", str(error)) from error
         response = JSONResponse(result)
-        if len(response.body) > 512 * 1024:
+        response_limit = (
+            2 * 1024 * 1024
+            if isinstance(draft, _Test) and draft.expectations_base64
+            else 512 * 1024
+        )
+        if len(response.body) > response_limit:
             raise ImportFailure(
                 413, "response_limit", "Preview exceeds the response limit."
             )

@@ -73,6 +73,7 @@ def check_registry(driver, server, collector, cli: Path, temp: Path, shots: Path
         find(".registry-review textarea").send_keys(
             "Synthetic firewall reviewed. <img> is plain text."
         )
+        find('input[name="acknowledge_semantic_risk"]').click()
         find('input[name="approved"]').click()
         if version == "1.0.0" and not duplicate:
             capture("approval")

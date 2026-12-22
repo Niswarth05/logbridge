@@ -1,3 +1,4 @@
+import { expectationPicker, semanticResults } from "./semantic-review.js";
 import { approvalPanel, receiptPanel } from "./registry.js";
 import { api, node, stateNote } from "./ui.js";
 import { button, sectionHeader, table } from "./studio-ui.js";
@@ -92,7 +93,7 @@ function download(id, text) {
 
 function testResults(report, preview) {
   const result = node("section", "draft-results");
-  const title = sectionHeader(report.passed ? "Sample tests passed" : "Sample tests failed",
+  const title = sectionHeader(report.passed ? "Structural checks · Sample tests passed" : "Structural checks · Sample tests failed",
     report.distinct + " distinct records · " + (report.selection === "explicit" ? "Explicit selection only" : report.synthetic_checked + " synthetic controls · " +
     report.other_groups_checked + " other groups checked"));
   title.append(node("span", "badge badge-" + (report.passed ? "success" : "danger"),
@@ -194,6 +195,27 @@ export function configureParser(body, base, signal, report, mappings, back, regi
   function generated(data, response) {
     const text = JSON.stringify(response.definition, null, 2) + "\n";
     const testing = { ...data, definition_sha256: response.definition_sha256 };
+    let reader;
+    const picker = expectationPicker(file => {
+      stop();
+      reader?.abort();
+      output.replaceChildren();
+      viewer.open = false;
+      run.disabled = true;
+      if (!file || file.size > 256 * 1024 || !file.size) {
+        status.append(stateNote("Choose a nonempty expectation JSON file up to 256 KiB.", "error"));
+        return;
+      }
+      reader = new FileReader();
+      reader.onerror = () => status.append(stateNote("Cannot read this file. Choose a local JSON file.", "error"));
+      reader.onload = () => {
+        if (!picker.isConnected || signal.aborted) return;
+        testing.expectations_base64 = reader.result.split(",")[1];
+        run.disabled = false;
+        test(null);
+      };
+      reader.readAsDataURL(file);
+    });
     const tools = node("div", "draft-footer");
     const viewer = node("details", "draft-json");
     viewer.open = true;
@@ -208,13 +230,14 @@ export function configureParser(body, base, signal, report, mappings, back, regi
         }
         viewer.open = false;
         const results = testResults(result, test);
-        output.replaceChildren(results);
+        const independent = semanticResults(result.semantic);
+        output.replaceChildren(results, independent);
         if (result.passed && result.review_token) {
           const footer = node("div", "draft-footer");
           footer.append(button("Review and register", () => {
             output.querySelector(".draft-preview")?.remove();
             const panel = approvalPanel(response.definition, result,
-              () => view("Generated definition", tools, viewer, output),
+              () => { stop(); view("Generated definition", tools, viewer, picker, output); },
               (approval, retry) => post("register-parser", {
                 ...testing, review_token: result.review_token, ...approval,
               }, (saved) => {
@@ -237,16 +260,17 @@ export function configureParser(body, base, signal, report, mappings, back, regi
           preview.querySelector("button").focus();
         } else {
           results.tabIndex = -1;
-          results.focus();
+          (testing.expectations_base64 ? independent : results).focus();
         }
       });
     }
+    const run = button("Test samples", () => test(null), true);
     tools.append(button("Edit configuration", edit), button("Copy definition", async () => {
       try { await navigator.clipboard.writeText(text); status.textContent = "Definition copied."; }
       catch { status.textContent = "Clipboard unavailable. Select the JSON text or download the file."; }
     }), button("Download JSON", () => download(response.definition.parser_id, text)),
-    button("Test samples", () => test(null), true));
-    view("Generated definition", tools, viewer, output);
+    run);
+    view("Generated definition", tools, viewer, picker, output);
     for (const warning of response.warnings) status.append(stateNote(warning.message));
   }
 

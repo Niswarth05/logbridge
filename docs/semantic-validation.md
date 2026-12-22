@@ -57,7 +57,34 @@ The author defines the assessment scope in `fields`. Every listed field counts o
 
 `--json` emits a single deterministic report with counts, ordered samples and field decisions. Each comparison includes canonical expected and actual values. A rejected record has `parse_error: true`, no actual values and zero comparisons. An unlabeled field has only its status. Handle reports as sensitive because labels and values can identify users or endpoints. Reports omit raw records, parser exception text, generated IDs and processing times.
 
-The CLI uses explicit definition parsing for schemas v1 and v2. It does not test automatic selection, validate fields outside the declared scope, access SQLite or change approval state. Parser warnings alone do not establish semantic errors. Dashboard integration and approval policy remain separate Stage 8B work.
+The CLI uses explicit definition parsing for schemas v1 and v2. It does not test automatic selection, validate fields outside the declared scope, access SQLite or change approval state. Parser warnings alone do not establish semantic errors. [Parser Studio](#parser-studio) uses this same engine when testing and approving a draft.
+
+## Parser Studio
+
+After **Generate definition**, choose a local UTF-8 JSON file under **Independent expectations**. File selection runs both checks. **Test samples** without a file runs structural checks and reports an unassessed independent review. The sample selector opens the first failing example when present. A dash marks an unavailable comparison. A displayed `null` is an explicit value.
+
+Try this separate synthetic observation with the [firewall walkthrough](studio.md#approve-and-inspect-a-parser-version). Save the JSON below as `firewall-review.json`. It addresses the key-value firewall in `advanced-discovery.txt`. The CLI example above uses a different, delimited format.
+
+```json
+{
+  "schema_version": 1,
+  "fields": ["source_ip", "destination_ip", "source_port", "destination_port", "network_protocol", "action"],
+  "samples": [{
+    "id": "client-denied",
+    "record": "SRC=192.0.2.45 DST=198.51.100.8 SPT=50501 DPT=443 PROTO=TCP ACTION=DENY",
+    "expected": {
+      "source_ip": "192.0.2.45", "destination_ip": "198.51.100.8",
+      "source_port": 50501, "destination_port": 443, "network_protocol": "TCP", "action": "block"
+    }
+  }]
+}
+```
+
+With all six suggested assignments, expect six matches. Reverse the IP assignments and the structural checks can still pass while the two endpoint comparisons fail. Fix the assignments and test again. If the label itself is incorrect, verify the source independently before changing it.
+
+A structural failure or independent failure blocks approval. For partial or unassessed results, **Review and register** requires a separate semantic risk acknowledgement. This includes files containing only empty expectations. Acknowledging a warning or confirming approval alone cannot substitute for that decision.
+
+The server checks the uploaded byte snapshot. Editing a local file on disk does not update it. Select the revised file again. Reconfiguring or remapping clears the displayed results. Only aggregate evidence is saved on approval. Avoid copying sensitive values into notes. See the [receipt and retry contract](registry.md#local-api).
 
 ## Synthetic benchmark
 

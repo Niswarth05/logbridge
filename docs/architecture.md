@@ -78,18 +78,22 @@ flowchart LR
     J --> L[Validate definition]
     L --> T[Run samples and controls]
     T -->|Failed| M
-    T -->|Passed| R[Review receipt]
+    T -->|Passed| R[Check independent evidence]
 ```
 
 The browser keeps the editable draft in memory. [Validation](../src/logbridge/mapping_validation.py) rebuilds evidence server-side. [Generation](../src/logbridge/parser_generation.py) uses the same [schema validator](../src/logbridge/parsers/definition.py) as the CLI. V1 supports named or delimited data. V2 requires reviewed native columns and defaults to explicit selection. [Sample tests](../src/logbridge/parser_testing.py) check the actual engine against bounded evidence. They derive expected values from the same reviewed positions and targets, so [endpoint direction](parser-generation.md#checking-endpoint-direction) still requires independent evidence from the operator. Preview and download do not install a parser.
 
-The offline [semantic check](semantic-validation.md) follows a separate path. [Expectation loading](../src/logbridge/expectations.py) validates an independently declared field scope and labeled records. [Comparison](../src/logbridge/semantic_validation.py) accepts a parsing callable and these labels. Only the callable sees the candidate definition. The comparator receives an event or a parse failure and never constructs expectations from the candidate. This path has no storage, registry mutation or approval step.
+The offline [semantic check](semantic-validation.md) follows a separate path. [Expectation loading](../src/logbridge/expectations.py) validates an independently declared field scope and labeled records. [Comparison](../src/logbridge/semantic_validation.py) accepts a parsing callable and these labels. Only the callable sees the candidate definition. The comparator receives an event or a parse failure and never constructs expectations from the candidate. The comparison itself has no side effects. Studio uses the same comparator at test time and again inside the approval transaction. Only aggregate evidence enters the registered version.
 
 ## 5. Approval and activation
 
 ```mermaid
 flowchart TD
-    R[Passing test and receipt] --> Approve{Operator approves?}
+    R[Structural checks passed] --> S{Independent result}
+    S -->|Failed| Block[Approval blocked]
+    S -->|Partial or unassessed| Risk[Explicit risk acknowledgement]
+    Risk --> Approve{Operator approves?}
+    S -->|Passed| Approve
     Approve -->|Yes| Recheck[Rebuild and retest under lock]
     Recheck --> Save[(Inactive immutable version)]
     Save --> Activate[Confirm activation and expected revision]

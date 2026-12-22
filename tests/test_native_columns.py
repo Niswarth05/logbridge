@@ -362,7 +362,11 @@ def test_columns_api_and_legacy_registration(studio, monkeypatch, capsys):
     ).json()
     assert tested["preview"]["raw_log"] in CSV
     assert snapshot(db) == before
-    body.update(approved=True, review_token=tested["review_token"])
+    body.update(
+        approved=True,
+        acknowledge_semantic_risk=True,
+        review_token=tested["review_token"],
+    )
     with closing(sqlite3.connect(db)) as conn:
         assert registry_storage.legacy_registry(conn)
     # Fail after rebuilding the parent and before approval to prove atomic recovery.

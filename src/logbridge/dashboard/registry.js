@@ -1,3 +1,4 @@
+import { semanticEvidence } from "./semantic-review.js";
 import { activationStatus, changeButtons, collectorStatus, showHistory } from "./activation.js";
 import { api, node, stateNote } from "./ui.js";
 import { button, sectionHeader, table } from "./studio-ui.js";
@@ -28,7 +29,8 @@ function score(summary) {
 
 function evidence(summary) {
   return details([
-    ["Sample tests", score(summary) + " · " + summary.detection_misses + " misses · " +
+    ...semanticEvidence(summary.semantic),
+    ["Structural tests", score(summary) + " · " + summary.detection_misses + " misses · " +
       summary.parse_failures + " failures · " + summary.field_mismatches + " field mismatches"],
     ["Collision checks", summary.selection === "explicit" ? "Explicit selection only · No automatic detector" : summary.potential_false_positives + " potential false positives · " +
       summary.synthetic_checked + " synthetic controls · " + summary.other_groups_checked +
@@ -73,6 +75,10 @@ export function approvalPanel(definition, result, back, save) {
   label.append(notes);
   form.append(label);
   if (result.summary.warnings.length) form.append(consent("acknowledge_warnings", "I acknowledge the warnings above."));
+  if (result.summary.semantic.status !== "passed") {
+    form.append(consent("acknowledge_semantic_risk",
+      "I accept the risk of incomplete independent evidence. Incorrect field meanings may go undetected."));
+  }
   form.append(consent("approved", "I reviewed the definition and test results and approve this inactive version."));
   const footer = node("div", "draft-footer");
   const submit = node("button", "button button-primary", "Approve and register");
@@ -85,7 +91,7 @@ export function approvalPanel(definition, result, back, save) {
     const data = new FormData(form);
     const controls = [...form.elements];
     controls.forEach(control => { control.disabled = true; });
-    save({ approved: data.has("approved"), acknowledge_warnings: data.has("acknowledge_warnings"),
+    save({ approved: data.has("approved"), acknowledge_semantic_risk: data.has("acknowledge_semantic_risk"), acknowledge_warnings: data.has("acknowledge_warnings"),
       notes: notes.value }, () => controls.forEach(control => { control.disabled = false; }));
   });
   return form;
@@ -98,7 +104,8 @@ export function receiptPanel(saved) {
   const footer = node("div", "draft-footer");
   footer.append(link);
   panel.append(identity(saved), details([["Status", "Approved · Registered · Inactive"],
-    ["Registered", saved.registered_at], ["SHA-256", digest(saved)], ["Tests", score(saved.test_summary)]]),
+    ["Registered", saved.registered_at], ["SHA-256", digest(saved)], ["Structural tests", score(saved.test_summary)],
+    ...semanticEvidence(saved.test_summary.semantic)]),
   node("p", "panel-description", "Saved locally. Collection and automatic detection are unchanged."), footer);
   return panel;
 }

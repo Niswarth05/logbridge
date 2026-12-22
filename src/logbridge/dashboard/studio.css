@@ -267,3 +267,18 @@
 .variant-evidence > * { min-width: 0; margin: 0; }
 .variant-list summary { cursor: pointer; font-size: 14px; font-weight: 620; padding-block: 6px; }
 .variant-list[open] summary { margin-bottom: 12px; }
+
+.expectation-picker, .semantic-sample {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  flex-wrap: wrap; padding: 14px 18px; font-size: 13px; border-bottom: 1px solid var(--rule);
+}
+.expectation-picker small { display: block; margin-top: 4px; color: var(--muted); font-size: 13px; }
+.expectation-picker input, .semantic-sample select { max-width: 100%; min-width: 0; font: inherit; }
+.expectation-picker input::file-selector-button {
+  border: 1px solid var(--rule); background: var(--green-wash); color: var(--green-dark);
+  padding: 8px 12px; border-radius: var(--radius); cursor: pointer; margin-right: 8px;
+}
+.semantic-results { border-top: 1px solid var(--rule); scroll-margin-top: 16px; }
+.semantic-results .draft-caption { padding-bottom: 10px; }
+.semantic-results .studio-cell code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.semantic-sample { justify-content: flex-start; }

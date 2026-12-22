@@ -11,7 +11,8 @@ Start with the [synthetic discovery walkthrough](studio.md#explore-unknown-group
 | Definition validation | The same versioned loader as the CLI checks the generated UTF-8 bytes before Studio displays the definition. |
 | Testing | The existing declarative engine runs in memory. A pass applies only to the selected revision, tested controls and known parsers. |
 | Export | **Copy definition** and **Download JSON** transfer the draft to the local clipboard or a file. They do not change the running service. |
-| Approval and registration | After a passing test, [review and register](registry.md) explicitly to save one inactive version. |
+| Independent validation | The server compares the draft with separately supplied labels. Missing labels count as evidence gaps. |
+| Approval and registration | Failed checks block registration. Incomplete coverage requires explicit risk acknowledgement. [Review and register](registry.md) to save one inactive version. |
 | Activation | A separate [confirmed change](registry.md#activation-and-version-management) enables an approved version for future ingestion. Historical events stay unchanged. |
 
 ### Checking endpoint direction
@@ -25,7 +26,7 @@ Suppose a source specification defines the columns as marker, client IP, server 
 
 Both addresses pass IP validation. The [sample checker](../src/logbridge/parser_testing.py) reads the columns separately from the generated extractor, but uses the draft’s own positions and targets to compute expected values. Reversing the assignments reverses both the output and the expectation. Detection controls check overlap with other formats and cannot settle endpoint direction.
 
-Before approving, use a known event with distinct endpoints. Compare **Preview event** with the producer’s field definitions or a controlled observation. Leave uncertain roles unmapped. After exporting the draft, run the [independent CLI check](semantic-validation.md) with separately authored labels. Studio does not run or enforce this check.
+Before approving, use a known event with distinct endpoints. Compare **Preview event** with the producer’s field definitions or a controlled observation. Leave uncertain roles unmapped. After exporting the draft, run the [independent CLI check](semantic-validation.md) with separately authored labels. Alternatively, import those labels under [Independent expectations](semantic-validation.md#parser-studio) to include the check in Studio approval.
 
 ### Configure and review
 
@@ -81,11 +82,11 @@ A reviewed `original_timestamp` maps to the schema's virtual `timestamp` target.
 
 Six synthetic controls cover built-in and unrelated formats. The newest retained record from each of up to 32 other recently seen groups is also checked. Similar groups may intentionally share a rule. Review any reported overlap. This bounded check cannot establish universal coverage or rule out every conflict.
 
-Reports omit raw records and normalized event values. **Preview event** reruns checks and reveals one temporary event, including its raw log and unmapped values. **Hide preview** clears it. Event IDs and processing times are newly generated. Drafts and previews stay in memory. Explicit registration saves the definition and a summary of the tests. Treat field names, exported definitions, clipboard contents and screenshots as potentially sensitive.
+Structural reports omit raw records and normalized event values. Independent comparisons include labeled expected and actual values. **Preview event** reruns checks and reveals one temporary event, including its raw log and unmapped values. **Hide preview** clears it. Event IDs and processing times are newly generated. Drafts and previews stay in memory. Explicit registration saves the definition and a summary of the tests. Treat field names, exported definitions, clipboard contents and screenshots as potentially sensitive.
 
 ## Local API
 
-Both endpoints below use POST under `/api/v1/unknown/groups/{group_id}`. Use the server's exact origin, local Host and `X-LogBridge-CSRF` token from `GET /api/v1/imports/csrf`. Requests are uncompressed UTF-8 JSON limited to the smaller of 16 KiB and the configured upload limit. Responses use `Cache-Control: no-store` and are limited to 512 KiB. Definitions are limited to 64 KiB and 64 positions. Each selected group contains at most 16 retained samples of 64 KiB each.
+Both endpoints below use POST under `/api/v1/unknown/groups/{group_id}`. Use the server's exact origin, local Host and `X-LogBridge-CSRF` token from `GET /api/v1/imports/csrf`. Use uncompressed UTF-8 JSON. The draft is limited to 16 KiB. Test and registration requests may additionally carry `expectations_base64`, standard Base64 of the exact UTF-8 file bytes (256 KiB decoded maximum). The configured upload limit caps the complete request. Responses use `Cache-Control: no-store` with a 512 KiB limit, raised to 2 MiB for labeled test results. Definitions are limited to 64 KiB and 64 positions. Each selected group contains at most 16 retained samples of 64 KiB each.
 
 1. Read `GET /suggestions` under the group path for the revision, fields and `detection` options. Start with the [complete validation request](candidate-mapping.md#request). Add a `settings` object like the following for `POST /generate-parser`.
 
@@ -105,8 +106,8 @@ Both endpoints below use POST under `/api/v1/unknown/groups/{group_id}`. Use the
 ```
 
 2. The result contains `group_id`, `revision`, `definition`, `definition_sha256` and `warnings`. The digest covers two-space-indented UTF-8 JSON with a final LF. This binds the test to the reviewed bytes. It is not a signature.
-3. Send the same generation request plus `definition_sha256` to `POST /test-parser`. Omit `preview_index` for diagnostics only or specify a zero-based index in newest-first sample order for one preview. The server regenerates the definition and rejects a digest mismatch. It never accepts a client definition, validation result or source evidence. A passing test returns a short-lived review token for [optional approval](registry.md).
-4. A test with mismatches returns HTTP 200 and `passed: false`. A stale revision or changed definition returns 409. Refresh the group after an eviction. An absent group returns 404 and invalid settings or mappings return 422. Field-specific errors include the zero-based `position` when applicable.
+3. Send the same generation request plus `definition_sha256` to `POST /test-parser`. Omit `preview_index` for diagnostics only or specify a zero-based index in newest-first sample order for one preview. The server regenerates the definition and rejects a digest mismatch. The optional `expectations_base64` supplies independent labels. The server rejects client definitions, claimed results and substitutions for retained samples. It issues a short-lived [review token](registry.md) only when structural checks pass and the independent review has no failure.
+4. HTTP 200 reports completed checks. The existing `passed` flag is structural only. Read `semantic.status`, `semantic.samples` and the counts `compared`, `total`, `parse_errors`, `mismatches` independently. Missing expectations give `unassessed` with zero comparisons. A semantic failure can coexist with `passed: true` and never issues a receipt. A stale revision or changed definition returns 409. Refresh the group after an eviction. An absent group returns 404 and invalid settings or mappings return 422. Field-specific errors include the zero-based `position` when applicable.
 
 ## Reproduce the CLI comparison
 

@@ -97,7 +97,11 @@ def draft(
     generated = client.post(path + "/generate-parser", json=data).json()
     data["definition_sha256"] = generated["definition_sha256"]
     test = client.post(path + "/test-parser", json=data).json()
-    data.update(approved=True, review_token=test.get("review_token"))
+    data.update(
+        approved=True,
+        acknowledge_semantic_risk=True,
+        review_token=test.get("review_token"),
+    )
     return path + "/register-parser", data, generated["definition"]
 
 

@@ -66,7 +66,7 @@ Use `--parser auto --retain-unknown --db PATH` on file or collector ingestion. O
 
 1. Inspect a group and its distinct samples. Repeated bodies do not increase mapping support.
 2. Review field roles. **Automatic suggestions** require compatible values and supported labels. **Header-assisted suggestions** use column names or typed metadata confirmed by an operator. **Manual assignments** express operator knowledge, such as which endpoint an unlabeled IP represents. Each choice still undergoes validation.
-3. Generate and test a draft. Approval registers an inactive version. Activation changes future selection for that database.
+3. Generate and test a draft. Choose a [labeled JSON file](docs/semantic-validation.md#parser-studio) under **Independent expectations**. Review structural checks and independent comparisons separately. A mismatch or rejected labeled record blocks approval. Partial or missing evidence requires a separate risk acknowledgement. Approval registers an inactive version. Activation changes future selection for that database.
 4. To revisit history, preview retained observations and confirm a separate batch. This appends linked events, leaves old events intact and skips samples already processed by the same definition.
 
 **Check field meaning before approval.** Studio tests extraction against the assignments you chose. Reversing two valid IP columns can produce zero field mismatches. Compare the preview with a known source and destination from the log producer’s documentation or a controlled event. [Worked example](docs/parser-generation.md#checking-endpoint-direction)
@@ -140,7 +140,7 @@ make test
 make lint
 ```
 
-See [Contributing](CONTRIBUTING.md) for parser tests, fixtures and offline browser checks. Stage 8A provides independent CLI checks. Studio integration and approval policy remain planned for Stage 8B. Real UFW validation and longer collection trials remain open. Authentication, encrypted transport and storage protection need separate design.
+See [Contributing](CONTRIBUTING.md) for parser tests, fixtures and offline browser checks. Both the CLI and Parser Studio support independent semantic checks. Real UFW validation and longer collection trials remain open. Authentication, encrypted transport and storage protection need separate design.
 
 [Changelog](CHANGELOG.md) · [Release notes](docs/release-notes.md) · [Third-party notices](src/logbridge/swagger_ui/VENDOR.md)
 

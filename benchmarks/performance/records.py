@@ -122,6 +122,7 @@ def active(path: Path):
         review_token=result["review_token"],
         approved=True,
         acknowledge_warnings=True,
+        acknowledge_semantic_risk=True,
     )
     activate(path, settings.parser_id, "activate", settings.version)
     return load_snapshot(path), draft.digest

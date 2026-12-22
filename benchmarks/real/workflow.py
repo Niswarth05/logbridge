@@ -138,6 +138,7 @@ def train(
             review_token=checked["review_token"],
             approved=True,
             acknowledge_warnings=True,
+            acknowledge_semantic_risk=True,
         )
         activate(path, parser_id, "activate", version)
         if version == "1.0.0":
