@@ -3,6 +3,7 @@
 import base64
 import json
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from hashlib import sha256
 
@@ -232,7 +233,7 @@ def test_api_protection_and_size_limits(studio):
         for content in ("%%%", "", encoded(b"\xff"), encoded(b'{"x":"private","x":2}')):
             r = client.post(url, json={**request_body, "expectations_base64": content})
             assert r.status_code == 422 and "private" not in r.text
-        too_large = encoded(b"x" * (256 * 1024 + 10))
+        too_large = encoded(b"x" * (256 * 1024 + 1))
         assert (
             client.post(
                 url, json={**request_body, "expectations_base64": too_large}
@@ -266,3 +267,46 @@ def test_legacy_summary_remains_usable_without_semantic_metadata(studio):
         client.get(BASE + "/demo/1.0.0").json()["test_summary"]
         == historical["test_summary"]
     )
+
+
+def test_failed_final_assessment_requires_passing_retest(studio):
+    client, db = studio
+    before = db.read_bytes()
+    path, test, body, result = review(client, None)
+    data = {**approval(body, result), "acknowledge_semantic_risk": True}
+    wrong = encoded(labels({"action": "allow"}))
+    rejected = client.post(path, json={**data, "expectations_base64": wrong})
+    assert rejected.json()["error"]["code"] == "semantic_failed"
+    assert client.post(path, json=data).status_code == 409
+    assert (
+        client.post(test, json=body).json()["error"]["code"] == "expectations_required"
+    )
+    assert db.read_bytes() == before
+    fixed = {**body, "expectations_base64": encoded(labels())}
+    current = client.post(test, json=fixed).json()
+    # An obsolete token cannot revoke the current passing assessment.
+    assert (
+        client.post(path, json={**data, "expectations_base64": wrong}).status_code
+        == 409
+    )
+    assert client.post(path, json=approval(fixed, current)).status_code == 200
+
+
+def test_concurrent_semantic_approval_and_expiry(studio, monkeypatch):
+    from logbridge import registration
+
+    client, db = studio
+    path, test, body, result = review(client, labels())
+    old = approval(body, result)
+    issued = int(old["review_token"].partition(".")[0])
+    with monkeypatch.context() as scoped:
+        scoped.setattr(registration.time, "time", lambda: issued + 901)
+        assert client.post(path, json=old).json()["error"]["code"] == "invalid_review"
+    current = approval(body, client.post(test, json=body).json())
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        responses = list(
+            pool.map(lambda data: client.post(path, json=data), [old, current, current])
+        )
+    assert responses[0].status_code == 409
+    assert sorted(r.json()["replayed"] for r in responses[1:]) == [False, True]
+    assert len(client.get(BASE + "/demo/1.0.0").json()["history"]) == 2

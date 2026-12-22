@@ -4,7 +4,7 @@
 
 LogBridge turns supported firewall, authentication and HTTP logs into searchable JSON events. It keeps the original text alongside normalized fields so an analyst can check how each event was interpreted. The CLI runs on the Python standard library. The optional local dashboard adds investigation, file import and Parser Studio.
 
-[Quickstart](docs/quickstart.md) · [Five-minute demo](docs/demo.md) · [Screenshot tour](docs/screenshots.md) · [Architecture](docs/architecture.md) · [Release readiness](docs/release-readiness.md)
+[Quickstart](docs/quickstart.md) · [Five-minute demo](docs/demo.md) · [Screenshot tour](docs/screenshots.md) · [Architecture](docs/architecture.md) · [0.6.0 readiness](docs/release-readiness-0.6.0.md) · [Draft release notes](docs/release-notes-0.6.0.md)
 
 ![LogBridge overview with event counts, HTTP status distribution and recent synthetic events](docs/assets/screenshots/overview.webp)
 
@@ -118,11 +118,12 @@ flowchart LR
 ## Evaluation
 
 - The [maintenance replay](docs/evaluation/real-world-evaluation.md#openssh-maintenance-replay) matched 4,615 of 4,615 **in-scope** SSH and combined HTTP records, up from 4,614 in v0.5.0. The other 16,029 records in the main corpus were outside those grammars.
+- [Independent validation](docs/release-readiness-0.6.0.md#external-records) detected six of nine deliberately faulty trials on external records. Five equal-port records hid a swap in one trial. In two others the labels omitted the affected fields. Choose examples with distinct endpoints and label both sides.
 - [Native columns](docs/evaluation/native-columns.md) required human review. In [three small mapping probes](docs/evaluation/semantic-mapping.md), confirmed labels supported 10 correct suggestions across 31 positions. Removing the labels produced none. [Structural comparison](docs/evaluation/structural-groups.md) reduced mixed-template groups but left some collisions.
 
 ### Measure local performance
 
-The [baseline](docs/evaluation/performance.md) distinguishes parsing from durable ingestion. In the [batching experiment](docs/evaluation/performance-optimization.md#separate-write-experiments), 25-event batches reached 3,042 events/s versus 308 with individual indexed writes. This is one workstation and workload. See [current high-load results](docs/release-readiness.md#performance-comparison) for delivery losses and variation.
+The [baseline](docs/evaluation/performance.md) distinguishes parsing from durable ingestion. In the [batching experiment](docs/evaluation/performance-optimization.md#separate-write-experiments), 25-event batches reached 3,042 events/s versus 308 with individual indexed writes. This is one workstation and workload. See [v0.5.0 high-load results](docs/release-readiness.md#performance-comparison) for delivery losses and variation.
 
 With the development extras installed, `make benchmark-performance-quick` runs synthetic checks. The full `make benchmark-performance` also uses [verified local datasets](docs/evaluation/real-world-evaluation.md#reproduce-the-study) when available.
 

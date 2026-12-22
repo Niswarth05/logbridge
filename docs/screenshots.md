@@ -1,6 +1,6 @@
 # Dashboard tour
 
-These are actual Chromium captures from separate offline tests of LogBridge 0.5.0.dev0. All data is synthetic. The [five-minute demo](demo.md) uses a smaller case. Select a screenshot for its full resolution.
+Independent validation and approval show LogBridge 0.6.0.dev0. The other views show 0.5.0.dev0. All captures come from offline Chromium tests. All data is synthetic. The [five-minute demo](demo.md) uses a smaller case. Select a screenshot for its full resolution.
 
 ## Dashboard overview
 
@@ -56,9 +56,19 @@ Inspect the generated JSON before running sample tests.
 
 [![Generated parser preview in LogBridge](assets/screenshots/definition.webp)](assets/screenshots/definition.webp)
 
+## Independent validation
+
+Both drafts passed the structural checks. With independent labels, the first matched all five values.
+
+[![Five matching field comparisons](assets/screenshots/semantic-passed.webp)](assets/screenshots/semantic-passed.webp)
+
+The second draft reversed the source and destination. The two mismatches block approval.
+
+[![Two endpoint mismatches and blocked approval](assets/screenshots/semantic-reversed.webp)](assets/screenshots/semantic-reversed.webp)
+
 ## Parser approval
 
-Review the definition, controls and decision before registration.
+Only one of five fields was assessed here. Registration requires a separate acknowledgement of that risk.
 
 [![Parser approval in LogBridge](assets/screenshots/approval.webp)](assets/screenshots/approval.webp)
 

@@ -265,6 +265,14 @@ class RegistrationService:
             summary = _summary(draft, result)
             semantic, _ = _assess(draft, expectations)
             if semantic["status"] == "failed":
+                # Only the current receipt may revoke itself. A retry must not
+                # discard failed evidence or invalidate a concurrent passing retest.
+                with self._lock:
+                    latest = self._latest.get(draft.digest)
+                    if latest and latest.token == review_token:
+                        self._latest[draft.digest] = _Receipt(
+                            None, int(time.time()), labeled=True, failed=True
+                        )
                 raise RegistryError(
                     "semantic_failed",
                     "Independent validation failed. Correct mismatches and parse errors before approval.",

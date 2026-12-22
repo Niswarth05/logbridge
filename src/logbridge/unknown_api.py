@@ -135,13 +135,17 @@ class _Reviewed(_Generate):
         if self.expectations_base64 is None:
             return None
         try:
-            return base64.b64decode(self.expectations_base64, validate=True)
+            payload = base64.b64decode(self.expectations_base64, validate=True)
         except (ValueError, binascii.Error):
             raise ImportFailure(
                 422,
                 "invalid_expectations",
                 "Supply an unmodified UTF-8 expectation file.",
             ) from None
+        # The last base64 quartet can contain one, two or three bytes.
+        if len(payload) > MAX_BYTES:
+            raise ImportFailure(413, "review_limit", "Limit expectations to 256 KiB.")
+        return payload
 
     definition_sha256: str = Field(pattern="^[0-9a-f]{64}$")
 

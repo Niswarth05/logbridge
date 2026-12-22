@@ -5,6 +5,8 @@
 - Added [independent semantic validation](docs/semantic-validation.md) for local declarative parsers. The CLI compares hand-labeled records against normalized events and returns field-level decisions, coverage counts and explicit incomplete results. Existing parser definitions remain compatible.
 - Integrated independent comparisons into Parser Studio. New registrations rerun the checks on the server, block semantic failures and require explicit acknowledgement when evidence is incomplete. Approval summaries retain coverage, digests and risk decisions. Historical approvals remain valid.
 - Added a synthetic benchmark for eight semantic faults and incomplete evidence, including reversed endpoints that pass structural tests.
+- Fixed a registration retry that could discard a failed final comparison. A failed check on the current receipt now requires a passing retest during the review window. Oversized decoded expectation files consistently return HTTP 413.
+- Added an [external evaluation and release check](docs/release-readiness-0.6.0.md), review timing probe and updated [Parser Studio screenshots](docs/screenshots.md#independent-validation). See the [draft release notes](docs/release-notes-0.6.0.md).
 
 ## 0.5.1.dev0 — Unreleased
 

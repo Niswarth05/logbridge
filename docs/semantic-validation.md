@@ -99,3 +99,5 @@ Run `python -m benchmarks.semantic_validation` from the checkout. The [case plan
 All eight fully labeled faults were detected. They covered reversed IPs, reversed ports, inverted actions, inverted login outcomes, upstream HTTP status, swapped protocols, wrong epoch units and an omitted destination IP. Across all ten faulty pairs, detection was 8/10 (80%). Counting abstentions as missed detections gives two false negatives. Neither received a pass. Zero of six correct pairs failed. Four correct pairs passed and two were inconclusive.
 
 Decision coverage was 12/16 (75%). Field coverage was 86/102 (84.3%). Sparse labels did not identify endpoint direction. Even full labels can miss a swap when the two observed values are identical. Choose different endpoints, multiple outcomes and representative boundary cases. These controlled results do not estimate accuracy on unseen production formats.
+
+The [external evaluation](release-readiness-0.6.0.md#external-records) reproduces this limit with five equal-port firewall records. Keep these outcomes separate from the synthetic benchmark.
